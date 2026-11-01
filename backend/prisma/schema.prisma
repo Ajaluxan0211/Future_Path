@@ -92,3 +92,38 @@ model Review {
   // Makes agency-specific review queries efficient
   @@index([agencyId, createdAt])
 }
+
+enum ScamReportStatus {
+  NEW
+  INVESTIGATING
+  RESOLVED
+}
+
+enum ScamReportPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+model ScamReport {
+  id          String @id @default(cuid())
+  agencyName  String
+  location    String
+  category    String
+  description String @db.VarChar(5000)
+
+  reporterName  String?
+  reporterEmail String?
+
+  status   ScamReportStatus   @default(NEW)
+  priority ScamReportPriority @default(MEDIUM)
+
+  adminNote String? @db.VarChar(5000)
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  reviewedAt DateTime?
+
+  @@index([status, createdAt])
+  @@index([agencyName])
+}

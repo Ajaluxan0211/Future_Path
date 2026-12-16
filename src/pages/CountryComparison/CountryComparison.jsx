@@ -1,9 +1,10 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Globe, X, LoaderCircle, RefreshCw } from 'lucide-react'
+import API_BASE_URL from '../../config/api'
 
 // Backend API
-const API_URL = 'http://localhost:5000/api/countries/comparison'
+const API_URL = `${API_BASE_URL}/api/countries/comparison`
 
 // Automatically import country images from assets/countries
 const countryImageFiles = import.meta.glob(

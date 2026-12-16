@@ -14,6 +14,7 @@ import {
   Save,
   Image as ImageIcon,
 } from "lucide-react";
+import API_BASE_URL from "../../config/api";
 
 // Local country images (stored in src/assets/countries/)
 import australiaImage from "../../assets/countries/australia.jpg";
@@ -31,7 +32,7 @@ import japanImage from "../../assets/countries/japan.jpg";
 import irelandImage from "../../assets/countries/ireland.jpg";
 import americaImage from "../../assets/countries/america.jpg";
 
-const API_URL = "http://localhost:5000/api/countries";
+const API_URL = `${API_BASE_URL}/api/countries`;
 
 const REGIONS = [
   "Asia Pacific",

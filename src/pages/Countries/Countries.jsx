@@ -2,9 +2,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, ArrowRight, ChevronDown } from "lucide-react";
+import API_BASE_URL from "../../config/api";
 
 
-const API_URL = "http://localhost:5000/api/countries";
+const API_URL = `${API_BASE_URL}/api/countries`;
 
 // Automatically load every image from src/assets/countries/
 const countryImageFiles = import.meta.glob(

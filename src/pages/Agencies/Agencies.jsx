@@ -15,8 +15,9 @@ import {
   LoaderCircle,
   RotateCcw,
 } from 'lucide-react'
+import API_BASE_URL from '../../config/api'
 
-const API_URL = 'http://localhost:5000/api/agency/public'
+const API_URL = `${API_BASE_URL}/api/agency/public`
 
 // Sample agencies are defined here; no separate data file is required.
 const SAMPLE_AGENCIES = [

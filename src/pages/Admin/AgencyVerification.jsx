@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
+import API_BASE_URL from "../../config/api";
 import {
   CheckCircle,
   XCircle,
@@ -10,7 +11,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 
-const API = "http://localhost:5000/api/agency";
+const API = `${API_BASE_URL}/api/agency`;
 
 const DOCUMENTS = [
   {
@@ -151,11 +152,11 @@ export default function AgencyVerification() {
     // /uploads/agency-documents/<generated-filename>
     const documentUrl = new URL(
       relativeUrl,
-      "http://localhost:5000"
+      API_BASE_URL
     );
 
     // Do not allow an unexpected external URL.
-    if (documentUrl.origin !== "http://localhost:5000") {
+    if (documentUrl.origin !== new URL(API_BASE_URL).origin) {
       setError("The document URL is invalid.");
       return;
     }

@@ -2,6 +2,7 @@
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import process from "node:process";
 
 import prisma from "./lib/prisma.js";
 import { requireAuth, requireAdmin } from "./middleware/auth.js";
@@ -14,12 +15,20 @@ import countryRoutes from "./routes/country.routes.js";
 
 const app = express();
 
+const configuredFrontendOrigins = process.env.FRONTEND_URL
+  ?.split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const allowedFrontendOrigins = configuredFrontendOrigins?.length
+  ? configuredFrontendOrigins
+  : ["http://localhost:5173"];
+
 // --------------------------------------------------
 // Middleware
 // --------------------------------------------------
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: allowedFrontendOrigins,
     credentials: true,
   })
 );

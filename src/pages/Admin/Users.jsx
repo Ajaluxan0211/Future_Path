@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
+import API_BASE_URL from '../../config/api'
 
 const ROLE_FILTERS = ['All Users', 'Student', 'Agency', 'Admin']
 const PAGE_SIZE = 10
@@ -83,7 +84,7 @@ export default function Users() {
       try {
         setLoading(true)
         setLoadError('')
-        const response = await fetch('http://localhost:5000/api/admin/users', {
+        const response = await fetch(`${API_BASE_URL}/api/admin/users`, {
           method: 'GET',
           credentials: 'include',
           signal: controller.signal,

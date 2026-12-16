@@ -13,8 +13,9 @@ import {
   Send,
   LoaderCircle,
 } from 'lucide-react'
+import API_BASE_URL from '../../config/api'
 
-const API_URL = 'http://localhost:5000/api/agency/public'
+const API_URL = `${API_BASE_URL}/api/agency/public`
 
 const SAMPLE_AGENCIES = [
   {

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Building2, FileText, FileUp, CircleCheck, AlertTriangle, ArrowRight } from 'lucide-react'
+import API_BASE_URL from '../../config/api'
 
-const API = 'http://localhost:5000/api'
+const API = `${API_BASE_URL}/api`
 const countries = ['Australia', 'Canada', 'UK', 'Germany', 'NZ', 'USA']
 const services = ['Student Visa', 'Work Visa', 'Visitor Visa']
 const documents = [

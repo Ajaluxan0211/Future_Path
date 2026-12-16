@@ -21,8 +21,9 @@ import {
   Trash2,
   RefreshCw,
 } from 'lucide-react'
+import API_BASE_URL from '../../config/api'
 
-const API_URL = 'http://localhost:5000/api/stories'
+const API_URL = `${API_BASE_URL}/api/stories`
 
 const tabs = [
   'All Stories',

@@ -8,8 +8,9 @@ import {
   Building2,
   ShieldCheck,
 } from "lucide-react";
+import API_BASE_URL from "../../config/api";
 
-const API_URL = "http://localhost:5000/api";
+const API_URL = `${API_BASE_URL}/api`;
 
 const roles = [
   { id: "student", label: "Student", icon: GraduationCap },

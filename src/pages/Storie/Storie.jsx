@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Search,
   PlusCircle,
@@ -8,92 +8,9 @@ import {
   X,
 } from 'lucide-react'
 
-const STORIES = [
-  {
-    id: 1,
-    name: 'Ashan P.',
-    initials: 'AP',
-    rating: 5,
-    category: 'Student Visa',
-    country: 'Australia',
-    field: 'IT & Tech',
-    tag: 'Work Visa Granted',
-    quote:
-      "Moving to Melbourne for an IT career seemed daunting, but Agency's guidance made the visa process easier.",
-    image:
-      'https://images.unsplash.com/photo-1506973035872-a4ec16b8e8d9?auto=format&fit=crop&w=700&q=80',
-  },
-  {
-    id: 2,
-    name: 'Nimesha K.',
-    initials: 'NK',
-    rating: 5,
-    category: 'Work Visa',
-    country: 'Canada',
-    field: 'Software Eng.',
-    tag: 'PR Success',
-    quote:
-      'Finding a community of people who had completed the process helped me understand my journey.',
-    image:
-      'https://images.unsplash.com/photo-1503614472-8c93d56cd7b9?auto=format&fit=crop&w=700&q=80',
-  },
-  {
-    id: 3,
-    name: 'Sachini W.',
-    initials: 'SW',
-    rating: 5,
-    category: 'Student Visa',
-    country: 'UK',
-    field: 'Nursing',
-    tag: 'Scholarship',
-    quote:
-      'Securing a scholarship for my Masters was a dream come true. The application guidance helped me prepare.',
-    image:
-      'https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=700&q=80',
-  },
-  {
-    id: 4,
-    name: 'James D.',
-    initials: 'JD',
-    rating: 4,
-    category: 'Visit Visa',
-    country: 'USA',
-    field: 'Tech Conf.',
-    tag: 'Visit Visa',
-    quote:
-      'My visit visa for a technology conference was processed on time. The document checklist helped me prepare.',
-    image:
-      'https://images.unsplash.com/photo-1501594907352-04cda38ebc29?auto=format&fit=crop&w=700&q=80',
-  },
-  {
-    id: 5,
-    name: 'Kavindi R.',
-    initials: 'KR',
-    rating: 5,
-    category: 'Student Visa',
-    country: 'Australia',
-    field: 'Business',
-    tag: 'University Offer',
-    quote:
-      'Comparing universities and preparing my documents became easier when I had a clear plan to follow.',
-    image:
-      'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=700&q=80',
-  },
-  {
-    id: 6,
-    name: 'Tharun S.',
-    initials: 'TS',
-    rating: 5,
-    category: 'Work Visa',
-    country: 'UK',
-    field: 'Engineering',
-    tag: 'Career Journey',
-    quote:
-      'Learning from other applicants gave me more confidence and helped me understand the steps in my journey.',
-    image:
-      'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=700&q=80',
-  },
-]
+const API_URL = 'http://localhost:5000/api'
+const STORIES_URL = `${API_URL}/stories`
+const AUTH_URL = `${API_URL}/auth/me`
 
 const CATEGORIES = [
   'All Stories',
@@ -102,13 +19,51 @@ const CATEGORIES = [
   'Visit Visa',
 ]
 
+function getInitials(name = '') {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+}
+
+function formatDate(date) {
+  if (!date) return ''
+
+  return new Date(date).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+async function readResponse(response) {
+  const text = await response.text()
+
+  try {
+    return text ? JSON.parse(text) : {}
+  } catch {
+    throw new Error('The server returned an invalid response.')
+  }
+}
+
 export default function Stories() {
+  const [stories, setStories] = useState([])
+  const [user, setUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+
   const [category, setCategory] = useState('All Stories')
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [page, setPage] = useState(1)
+
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
 
+  const [error, setError] = useState('')
   const [form, setForm] = useState({
     name: '',
     country: '',
@@ -116,39 +71,108 @@ export default function Stories() {
     story: '',
   })
 
+  // Check the authenticated user using the HTTP-only cookie.
+  async function fetchCurrentUser() {
+    setAuthLoading(true)
+
+    try {
+      const response = await fetch(AUTH_URL, {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json',
+        },
+      })
+
+      const data = await readResponse(response)
+
+      if (!response.ok || !data.success || !data.user) {
+        setUser(null)
+        return null
+      }
+
+      setUser(data.user)
+
+      setForm((previous) => ({
+        ...previous,
+        name: data.user.name || '',
+      }))
+
+      return data.user
+    } catch (err) {
+      console.error('Authentication check failed:', err)
+      setUser(null)
+      return null
+    } finally {
+      setAuthLoading(false)
+    }
+  }
+
+  // Load publicly approved stories.
+  async function fetchStories() {
+    setLoading(true)
+
+    try {
+      const response = await fetch(STORIES_URL, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+        },
+      })
+
+      const data = await readResponse(response)
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to load stories.')
+      }
+
+      setStories(data.stories || [])
+    } catch (err) {
+      console.error('Fetch stories error:', err)
+      setError(err.message || 'Unable to connect to the server.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchCurrentUser()
+    fetchStories()
+  }, [])
+
   const filteredStories = useMemo(() => {
     const term = search.trim().toLowerCase()
 
-    return STORIES.filter((story) => {
+    return stories.filter((story) => {
       const matchesCategory =
-        category === 'All Stories' || story.category === category
+        category === 'All Stories' ||
+        story.journeyType === category
 
       const searchableText = [
-        story.name,
-        story.country,
-        story.field,
-        story.quote,
-        story.category,
-        story.tag,
+        story.authorName,
+        story.destination,
+        story.journeyType,
+        story.content,
       ]
         .join(' ')
         .toLowerCase()
 
-      const matchesSearch = !term || searchableText.includes(term)
-
-      return matchesCategory && matchesSearch
+      return matchesCategory && (!term || searchableText.includes(term))
     })
-  }, [category, search])
+  }, [stories, category, search])
 
   const pageSize = 6
+
   const totalPages = Math.max(
     1,
-    Math.ceil(filteredStories.length / pageSize),
+    Math.ceil(filteredStories.length / pageSize)
   )
 
+  const currentPage = Math.min(page, totalPages)
+
   const visibleStories = filteredStories.slice(
-    (page - 1) * pageSize,
-    page * pageSize,
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
   )
 
   function changeCategory(value) {
@@ -161,22 +185,124 @@ export default function Stories() {
     setPage(1)
   }
 
-  function openForm() {
-    setShowForm(true)
+  async function openForm() {
+    setError('')
     setSubmitted(false)
+
+    // Refresh the login session before opening the submission form.
+    const currentUser = await fetchCurrentUser()
+
+    if (!currentUser) {
+      setError('Please log in before submitting your story.')
+    } else if (currentUser.role !== 'USER') {
+      setError('Only student accounts can submit community stories.')
+    }
+
+    setShowForm(true)
   }
 
   function closeForm() {
     setShowForm(false)
     setSubmitted(false)
+    setError('')
+
+    setForm({
+      name: user?.name || '',
+      country: '',
+      category: 'Student Visa',
+      story: '',
+    })
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
+    setError('')
 
-    // Front-end demonstration only.
-    // Connect a backend to save and moderate submitted stories.
-    setSubmitted(true)
+    if (authLoading || submitting) return
+
+    if (!form.country.trim() || !form.story.trim()) {
+      setError('Please complete all story fields.')
+      return
+    }
+
+    if (form.story.trim().length < 20) {
+      setError('Your story must contain at least 20 characters.')
+      return
+    }
+
+    if (form.story.trim().length > 5000) {
+      setError('Your story cannot exceed 5000 characters.')
+      return
+    }
+
+    setSubmitting(true)
+
+    try {
+      // Verify the current session again before submitting.
+      const currentUserResponse = await fetch(AUTH_URL, {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          Accept: 'application/json',
+        },
+      })
+
+      const currentUserData = await readResponse(currentUserResponse)
+
+      if (
+        !currentUserResponse.ok ||
+        !currentUserData.success ||
+        !currentUserData.user
+      ) {
+        setUser(null)
+        throw new Error('Your session has expired. Please log in again.')
+      }
+
+      const currentUser = currentUserData.user
+
+      if (currentUser.role !== 'USER') {
+        throw new Error('Only student accounts can submit stories.')
+      }
+
+      setUser(currentUser)
+
+      // Submit using the HTTP-only authentication cookie.
+      // Do not use localStorage or an Authorization header.
+      const response = await fetch(STORIES_URL, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          authorName: currentUser.name,
+          destination: form.country.trim(),
+          journeyType: form.category,
+          content: form.story.trim(),
+        }),
+      })
+
+      const data = await readResponse(response)
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Story submission failed.')
+      }
+
+      setSubmitted(true)
+
+      setForm({
+        name: currentUser.name || '',
+        country: '',
+        category: 'Student Visa',
+        story: '',
+      })
+    } catch (err) {
+      console.error('Story submission error:', err)
+      setError(err.message || 'Unable to submit your story.')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -202,7 +328,7 @@ export default function Stories() {
             <button
               type="button"
               onClick={openForm}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#087A58] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#066547] focus:outline-none focus:ring-2 focus:ring-[#087A58] focus:ring-offset-2"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#087A58] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#066547]"
             >
               <PlusCircle size={16} />
               Share your story
@@ -225,7 +351,7 @@ export default function Stories() {
         <div className="overflow-hidden rounded-xl shadow-sm">
           <img
             src="https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1000&q=85"
-            alt="People sharing experiences and celebrating together"
+            alt="People sharing experiences"
             className="h-56 w-full object-cover sm:h-72 md:h-80"
           />
         </div>
@@ -266,7 +392,7 @@ export default function Stories() {
               onChange={(event) => changeSearch(event.target.value)}
               placeholder="Search destinations or stories"
               aria-label="Search stories"
-              className="w-full rounded-lg border border-transparent bg-[#E9F0E9] py-2 pl-9 pr-3 text-sm outline-none transition placeholder:text-[#65736A] focus:border-[#087653] focus:bg-white"
+              className="w-full rounded-lg border border-transparent bg-[#E9F0E9] py-2 pl-9 pr-3 text-sm outline-none focus:border-[#087653] focus:bg-white"
             />
           </div>
         </div>
@@ -276,101 +402,79 @@ export default function Stories() {
           {filteredStories.length === 1 ? 'story' : 'stories'}
         </p>
 
-        {/* Story cards */}
-        {visibleStories.length > 0 ? (
+        {loading ? (
+          <div className="py-16 text-center text-sm text-[#718077]">
+            Loading approved stories...
+          </div>
+        ) : error && !showForm ? (
+          <div className="mt-6 rounded-xl border border-red-200 bg-white p-6 text-center text-sm text-red-700">
+            {error}
+            <button
+              type="button"
+              onClick={fetchStories}
+              className="ml-2 font-semibold underline"
+            >
+              Try again
+            </button>
+          </div>
+        ) : visibleStories.length > 0 ? (
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {visibleStories.map((story) => (
               <article
                 key={story.id}
-                className="overflow-hidden rounded-xl border border-[#E3EBE4] bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                className="overflow-hidden rounded-xl border border-[#E3EBE4] bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
               >
-                <img
-                  src={story.image}
-                  alt={`${story.country} destination`}
-                  loading="lazy"
-                  className="h-36 w-full object-cover sm:h-40"
-                />
+                <div className="flex h-36 items-center justify-center bg-gradient-to-br from-[#D9EEE1] to-[#EFF7EF] sm:h-40">
+                  <Camera size={38} className="text-[#087653]" />
+                </div>
 
                 <div className="p-4">
                   <div className="flex items-center gap-3">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#B4E6D2] bg-[#E8F7EF] text-xs font-bold text-[#087653]">
-                      {story.initials}
+                      {getInitials(story.authorName)}
                     </div>
 
                     <div className="min-w-0">
                       <h2 className="truncate text-sm font-semibold text-[#17211B]">
-                        {story.name}
+                        {story.authorName}
                       </h2>
 
-                      <div
-                        className="text-sm tracking-wide text-[#087653]"
-                        aria-label={`${story.rating} out of 5 stars`}
-                      >
-                        {'★'.repeat(story.rating)}
-                        <span className="text-[#D2DED5]">
-                          {'★'.repeat(5 - story.rating)}
-                        </span>
-                      </div>
+                      <p className="text-xs text-[#718077]">
+                        {formatDate(story.createdAt)}
+                      </p>
                     </div>
                   </div>
 
                   <p className="mt-3 min-h-[72px] text-[13px] leading-5 text-[#536057]">
-                    &ldquo;{story.quote}&rdquo;
+                    “{story.content}”
                   </p>
 
                   <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EEF2EE] pt-3">
-                    {[story.country, story.field, story.tag].map(
-                      (tag, index) => (
-                        <span
-                          key={`${story.id}-${tag}`}
-                          className={`rounded px-2 py-1 text-[9px] font-semibold uppercase tracking-wide ${
-                            index === 0
-                              ? 'bg-[#B8EBDD] text-[#075C43]'
-                              : 'bg-[#EDF2ED] text-[#48574D]'
-                          }`}
-                        >
-                          {tag}
-                        </span>
-                      ),
+                    {[story.destination, story.journeyType].map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded bg-[#B8EBDD] px-2 py-1 text-[9px] font-semibold uppercase tracking-wide text-[#075C43]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+
+                    {story.featured && (
+                      <span className="rounded bg-blue-100 px-2 py-1 text-[9px] font-semibold uppercase text-blue-800">
+                        Featured
+                      </span>
                     )}
                   </div>
                 </div>
               </article>
             ))}
-
-            {/* Share story card */}
-            {page === 1 &&
-              category === 'All Stories' &&
-              !search.trim() && (
-                <button
-                  type="button"
-                  onClick={openForm}
-                  className="flex min-h-[290px] flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#D4E1D6] bg-[#EEF6EF] p-6 text-center transition hover:border-[#087653] hover:bg-[#E7F3E9]"
-                >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#D9EAE0] text-[#087653]">
-                    <Camera size={22} />
-                  </div>
-
-                  <h2 className="mt-4 text-base font-semibold">
-                    Share Your Journey
-                  </h2>
-
-                  <p className="mt-2 max-w-[220px] text-xs leading-5 text-[#5E6B61]">
-                    Your experience could guide someone else&apos;s future.
-                  </p>
-
-                  <span className="mt-4 rounded-lg bg-[#087653] px-4 py-2 text-xs font-semibold text-white">
-                    Post My Story
-                  </span>
-                </button>
-              )}
           </div>
         ) : (
           <div className="mt-6 rounded-xl border border-[#E0E9E1] bg-white px-5 py-14 text-center">
             <Search size={28} className="mx-auto text-[#8A9A8F]" />
 
             <h2 className="mt-3 text-base font-semibold">
-              No stories found
+              No approved stories found
             </h2>
 
             <p className="mt-1 text-sm text-[#718077]">
@@ -390,51 +494,69 @@ export default function Stories() {
           </div>
         )}
 
+        {/* Share story card */}
+        {page === 1 && category === 'All Stories' && !search.trim() && (
+          <button
+            type="button"
+            onClick={openForm}
+            className="mt-5 flex min-h-[180px] w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#D4E1D6] bg-[#EEF6EF] p-6 text-center transition hover:border-[#087653] hover:bg-[#E7F3E9] sm:w-1/2 lg:w-1/3"
+          >
+            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#D9EAE0] text-[#087653]">
+              <Camera size={22} />
+            </div>
+
+            <h2 className="mt-4 text-base font-semibold">
+              Share Your Journey
+            </h2>
+
+            <p className="mt-2 max-w-[220px] text-xs leading-5 text-[#5E6B61]">
+              Your experience could guide someone else's future.
+            </p>
+
+            <span className="mt-4 rounded-lg bg-[#087653] px-4 py-2 text-xs font-semibold text-white">
+              Post My Story
+            </span>
+          </button>
+        )}
+
         {/* Pagination */}
         {filteredStories.length > pageSize && (
           <div className="mt-8 flex items-center justify-center gap-2">
             <button
               type="button"
               aria-label="Previous page"
-              disabled={page === 1}
-              onClick={() =>
-                setPage((current) => Math.max(1, current - 1))
-              }
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#CAD6CD] bg-white text-[#34463A] hover:bg-[#EAF3EB] disabled:cursor-not-allowed disabled:opacity-40"
+              disabled={currentPage === 1}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#CAD6CD] bg-white disabled:opacity-40"
             >
               <ArrowLeft size={15} />
             </button>
 
-            {Array.from(
-              { length: totalPages },
-              (_, index) => index + 1,
-            ).map((number) => (
-              <button
-                key={number}
-                type="button"
-                aria-label={`Page ${number}`}
-                aria-current={page === number ? 'page' : undefined}
-                onClick={() => setPage(number)}
-                className={`h-9 min-w-9 rounded-lg border px-3 text-sm transition ${
-                  page === number
-                    ? 'border-[#087653] bg-[#087653] font-semibold text-white'
-                    : 'border-[#CAD6CD] bg-white text-[#34463A] hover:bg-[#EAF3EB]'
-                }`}
-              >
-                {number}
-              </button>
-            ))}
+            {Array.from({ length: totalPages }, (_, index) => index + 1).map(
+              (number) => (
+                <button
+                  key={number}
+                  type="button"
+                  onClick={() => setPage(number)}
+                  className={`h-9 min-w-9 rounded-lg border px-3 text-sm ${
+                    currentPage === number
+                      ? 'border-[#087653] bg-[#087653] font-semibold text-white'
+                      : 'border-[#CAD6CD] bg-white text-[#34463A]'
+                  }`}
+                >
+                  {number}
+                </button>
+              )
+            )}
 
             <button
               type="button"
               aria-label="Next page"
-              disabled={page === totalPages}
+              disabled={currentPage === totalPages}
               onClick={() =>
-                setPage((current) =>
-                  Math.min(totalPages, current + 1),
-                )
+                setPage((value) => Math.min(totalPages, value + 1))
               }
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#CAD6CD] bg-white text-[#34463A] hover:bg-[#EAF3EB] disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#CAD6CD] bg-white disabled:opacity-40"
             >
               <ArrowRight size={15} />
             </button>
@@ -462,10 +584,7 @@ export default function Stories() {
                   Community stories
                 </p>
 
-                <h2
-                  id="share-story-title"
-                  className="mt-1 text-xl font-bold"
-                >
+                <h2 id="share-story-title" className="mt-1 text-xl font-bold">
                   Share your journey
                 </h2>
 
@@ -488,19 +607,18 @@ export default function Stories() {
             {submitted ? (
               <div className="mt-6 rounded-xl border border-[#B8E3CD] bg-[#EDF8F1] p-5">
                 <h3 className="font-semibold text-[#075C43]">
-                  Story form completed
+                  Story submitted successfully!
                 </h3>
 
                 <p className="mt-2 text-sm leading-5 text-[#456252]">
-                  This is a front-end demo. Your story has not been saved
-                  or published. Connect a backend and moderation process
-                  to submit it for review.
+                  Your story has been saved and sent to the admin for review.
+                  It will appear publicly after approval.
                 </p>
 
                 <button
                   type="button"
                   onClick={closeForm}
-                  className="mt-4 rounded-lg bg-[#087653] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066547]"
+                  className="mt-4 rounded-lg bg-[#087653] px-4 py-2 text-sm font-semibold text-white"
                 >
                   Close
                 </button>
@@ -517,14 +635,9 @@ export default function Stories() {
 
                   <input
                     id="story-name"
-                    required
-                    maxLength={80}
-                    value={form.name}
-                    onChange={(event) =>
-                      setForm({ ...form, name: event.target.value })
-                    }
-                    placeholder="Enter your name"
-                    className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653]"
+                    value={user?.name || form.name}
+                    readOnly
+                    className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none"
                   />
                 </div>
 
@@ -540,6 +653,7 @@ export default function Stories() {
                     <input
                       id="story-country"
                       required
+                      maxLength={100}
                       value={form.country}
                       onChange={(event) =>
                         setForm({ ...form, country: event.target.value })
@@ -584,7 +698,7 @@ export default function Stories() {
                     id="story-description"
                     required
                     minLength={20}
-                    maxLength={1500}
+                    maxLength={5000}
                     rows={5}
                     value={form.story}
                     onChange={(event) =>
@@ -595,16 +709,30 @@ export default function Stories() {
                   />
                 </div>
 
+                {error && (
+                  <p
+                    role="alert"
+                    className="rounded-lg bg-red-50 p-3 text-sm text-red-700"
+                  >
+                    {error}
+                  </p>
+                )}
+
                 <button
                   type="submit"
-                  className="w-full rounded-lg bg-[#087653] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#066547]"
+                  disabled={submitting || authLoading || !user || user.role !== 'USER'}
+                  className="w-full rounded-lg bg-[#087653] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#066547] disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Submit story for review
+                  {submitting
+                    ? 'Submitting...'
+                    : authLoading
+                      ? 'Checking login...'
+                      : 'Submit story for review'}
                 </button>
 
                 <p className="text-xs leading-5 text-[#718077]">
-                  Demo only: submitting this form does not publish or
-                  permanently save your story.
+                  Your story will be reviewed by an administrator before it
+                  becomes visible to the public.
                 </p>
               </form>
             )}

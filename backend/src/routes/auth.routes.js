@@ -3,6 +3,7 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import prisma from "../lib/prisma.js";
+import { requireAuth } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -215,6 +216,14 @@ router.post("/logout", (req, res) => {
   return res.json({
     success: true,
     message: "Logged out successfully.",
+  });
+});
+// CHECK CURRENT LOGIN SESSION
+// GET /api/auth/me
+router.get("/me", requireAuth, (req, res) => {
+  return res.json({
+    success: true,
+    user: publicUser(req.user),
   });
 });
 

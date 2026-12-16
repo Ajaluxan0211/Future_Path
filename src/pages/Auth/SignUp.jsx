@@ -1,9 +1,8 @@
 
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import {
   GraduationCap,
   Building2,
-  ShieldCheck,
   Check,
   ArrowRight,
 } from 'lucide-react'
@@ -28,7 +27,7 @@ const options = [
   {
     title: 'Agency / Consultant',
     description:
-      "Register your agency, manage client applications, and build your verified profile on Agency's trusted platform.",
+      "Register your agency, manage client applications, and build your verified profile on FuturePath's trusted platform.",
     icon: Building2,
     iconStyle: 'bg-slate-100 text-slate-600',
     features: [
@@ -41,42 +40,20 @@ const options = [
       'border-2 border-[#0B603A] text-[#0B603A] hover:bg-emerald-50',
     path: '/register/agency',
   },
-  {
-    title: 'Platform Administrator',
-    description:
-      'Access platform governance, oversee agency verification, investigate scam reports, and audit system operations.',
-    icon: ShieldCheck,
-    iconStyle: 'bg-slate-100 text-slate-600',
-    features: [
-      'Verify agency credentials',
-      'Investigate trust & safety alerts',
-      'Platform analytics & audit control',
-    ],
-    button: 'Continue as Admin',
-    buttonStyle:
-      'border-2 border-slate-900 text-slate-900 hover:bg-slate-50',
-    path: '/admin-register',
-    admin: true,
-  },
 ]
 
 export default function SignUp() {
-  const navigate = useNavigate()
-
-  const handleContinue = (option) => {
-    navigate(option.path)
-  }
-
   return (
     <div className="min-h-screen bg-[#F6F9FC] px-5 py-12 font-sans sm:px-8 lg:flex lg:flex-col lg:justify-center lg:py-10">
-      <div className="mx-auto w-full max-w-7xl">
+      <div className="mx-auto w-full max-w-5xl">
+
         {/* Page heading */}
         <header className="mb-12 text-center">
           <Link
             to="/"
             className="text-xl font-bold text-[#0B603A]"
           >
-            Agency
+            FuturePath
           </Link>
 
           <h1 className="mt-3 text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">
@@ -84,12 +61,13 @@ export default function SignUp() {
           </h1>
 
           <p className="mt-3 text-base text-slate-500 sm:text-lg">
-            Choose how you'll use Agency.
+            Choose how you'll use FuturePath.
           </p>
         </header>
 
         {/* Registration options */}
-        <div className="mx-auto grid max-w-6xl grid-cols-1 items-stretch gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mx-auto grid max-w-4xl grid-cols-1 items-stretch gap-6 md:grid-cols-2">
+
           {options.map((option) => {
             const Icon = option.icon
 
@@ -105,11 +83,12 @@ export default function SignUp() {
                   <Icon size={31} strokeWidth={1.8} />
                 </div>
 
-                {/* Title and description */}
+                {/* Title */}
                 <h2 className="text-xl font-bold leading-7 text-slate-950">
                   {option.title}
                 </h2>
 
+                {/* Description */}
                 <p className="mt-4 min-h-[90px] text-[15px] leading-[25px] text-slate-600">
                   {option.description}
                 </p>
@@ -130,22 +109,20 @@ export default function SignUp() {
                   ))}
                 </ul>
 
-                {/* Action */}
+                {/* Registration button */}
                 <div className="mt-auto pt-2">
-                  <button
-                    type="button"
-                    onClick={() => handleContinue(option)}
+                  <Link
+                    to={option.path}
                     className={`flex min-h-[56px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-center text-sm font-semibold transition sm:text-base ${option.buttonStyle}`}
                   >
                     {option.button}
                     <ArrowRight size={18} />
-                  </button>
-
-                
+                  </Link>
                 </div>
               </section>
             )
           })}
+
         </div>
 
         {/* Login link */}
@@ -158,6 +135,7 @@ export default function SignUp() {
             Log in →
           </Link>
         </p>
+
       </div>
     </div>
   )

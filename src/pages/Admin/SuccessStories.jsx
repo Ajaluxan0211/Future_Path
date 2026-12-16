@@ -1,6 +1,5 @@
 
-
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   MessageSquare,
   ClipboardCheck,
@@ -8,7 +7,6 @@ import {
   ThumbsUp,
   Search,
   Download,
-  Plus,
   Check,
   X,
   Eye,
@@ -17,184 +15,65 @@ import {
   ChevronRight,
   Globe,
   Clock,
-  Building2,
   ShieldCheck,
   Filter,
   CalendarCheck,
+  Trash2,
+  RefreshCw,
 } from 'lucide-react'
 
-const initialStories = [
-  {
-    id: 1,
-    name: 'Ashan Kumara',
-    initials: 'AK',
-    visa: 'Subclass 500 Student Visa',
-    destination: 'Melbourne, Australia',
-    university: 'Monash University',
-    course: 'Master of Information Technology',
-    agency: 'Apex Education Colombo',
-    quote:
-      'Using Agency helped me verify genuine education consultants in Colombo. I avoided two unverified agents and got my Subclass 500 visa approved smoothly in 4 weeks with precise financial documentation assistance.',
-    views: 224,
-    helpful: 47,
-    readTime: 5,
-    age: '2 days ago',
-    status: 'Pending Review',
-    featured: false,
-    category: 'Student Visa',
-  },
-  {
-    id: 2,
-    name: 'Nimesha Rathnayake',
-    initials: 'NR',
-    visa: 'Provincial Nominee Work Permit',
-    destination: 'Ontario, Canada',
-    university: 'Toronto Tech Hub',
-    course: 'Senior Software Engineer (LMIA)',
-    agency: 'Maple Pathways Kandy',
-    quote:
-      'The document checklist and immigration score calculator gave me full confidence before applying for my provincial nominee work permit. The certified agency verified every reference letter.',
-    views: 412,
-    helpful: 89,
-    readTime: 4,
-    age: '1 week ago',
-    status: 'Approved',
-    featured: false,
-    category: 'Work Visa',
-  },
-  {
-    id: 3,
-    name: 'Sachini Perera',
-    initials: 'SP',
-    visa: 'Tier 4 UK Student Visa',
-    destination: 'London, United Kingdom',
-    university: "King's College London",
-    course: 'MSc Nursing Clinical Practice',
-    agency: 'NHS Trust Pathway Sponsor',
-    quote:
-      'Fantastic transparency. Found an authorized NHS sponsorship pathway and connected with verified London advisors through the platform. Guided me through tuberculosis clearance and CAS statement seamlessly.',
-    views: 1280,
-    helpful: 312,
-    readTime: 6,
-    age: '2 weeks ago',
-    status: 'Featured',
-    featured: true,
-    category: 'Student Visa',
-  },
-  {
-    id: 4,
-    name: 'Dilshan Kumar',
-    initials: 'DK',
-    visa: 'Student Visa (Subclass 500)',
-    destination: 'Sydney, Australia',
-    university: 'UNSW Sydney',
-    course: 'Master of Cyber Security',
-    agency: 'International Merit Scholarship',
-    quote:
-      'Applied for Master of Cyber Security and received scholarship guidance that covered 20% of tuition. Crucial advice on genuine temporary entrant requirements made the difference.',
-    views: 188,
-    helpful: 34,
-    readTime: 3,
-    age: '3 weeks ago',
-    status: 'Pending Review',
-    featured: false,
-    category: 'Student Visa',
-  },
-  {
-    id: 5,
-    name: 'Priya Mendis',
-    initials: 'PM',
-    visa: 'Express Entry PR Pathway',
-    destination: 'Montreal, Canada',
-    university: 'McGill University Alumni',
-    course: 'Computer Science & AI Research',
-    agency: 'CRS Score: 512',
-    quote:
-      'Clear PR point system breakdown and express entry profile verification. The step-by-step guidance on French language test credits tipped my CRS score past the cutoff threshold without legal headaches.',
-    views: 650,
-    helpful: 120,
-    readTime: 5,
-    age: '1 month ago',
-    status: 'Approved',
-    featured: false,
-    category: 'Work Visa',
-  },
-  {
-    id: 6,
-    name: 'Raj Fernando',
-    initials: 'RJ',
-    visa: 'National Visa (Type D)',
-    destination: 'Munich, Germany',
-    university: 'Technical University of Munich',
-    course: 'MSc Mechanical & Systems Engineering',
-    agency: 'APS Certificate Verified',
-    quote:
-      'Blocked account guidance and German consulate checklist were spot on. The community forum answered all my questions regarding health insurance and accommodation registration in Bavaria.',
-    views: 940,
-    helpful: 208,
-    readTime: 4,
-    age: '1 month ago',
-    status: 'Featured',
-    featured: true,
-    category: 'Student Visa',
-  },
-  {
-    id: 7,
-    name: 'Tharushi Silva',
-    initials: 'TS',
-    visa: 'Visitor Visa',
-    destination: 'London, United Kingdom',
-    university: 'Travel and Tourism',
-    course: 'Visitor Visa Documentation',
-    agency: 'Verified Travel Consultant',
-    quote:
-      'The visitor visa checklist helped me organize my documents and understand the application process before submitting my application.',
-    views: 156,
-    helpful: 28,
-    readTime: 3,
-    age: '6 weeks ago',
-    status: 'Approved',
-    featured: false,
-    category: 'Visit Visa',
-  },
-  {
-    id: 8,
-    name: 'Kavindu Perera',
-    initials: 'KP',
-    visa: 'Student Visa',
-    destination: 'Auckland, New Zealand',
-    university: 'University of Auckland',
-    course: 'Bachelor of Information Systems',
-    agency: 'Student Support Centre',
-    quote:
-      'The platform helped me compare universities, understand visa requirements and prepare my application with greater confidence.',
-    views: 305,
-    helpful: 62,
-    readTime: 4,
-    age: '2 months ago',
-    status: 'Approved',
-    featured: false,
-    category: 'Student Visa',
-  },
-]
+const API_URL = 'http://localhost:5000/api/stories'
 
-const tabs = ['All Stories', 'Pending Review', 'Approved', 'Featured Spotlight']
+const tabs = [
+  'All Stories',
+  'Pending Review',
+  'Approved',
+  'Featured Spotlight',
+]
 
 const badgeStyles = {
   'Pending Review': 'bg-red-100 text-red-800',
   Approved: 'bg-emerald-100 text-emerald-800',
-  Featured: 'bg-blue-100 text-blue-800',
+  Rejected: 'bg-slate-200 text-slate-700',
+}
+
+function getStatus(status) {
+  if (status === 'PENDING') return 'Pending Review'
+  if (status === 'APPROVED') return 'Approved'
+  if (status === 'REJECTED') return 'Rejected'
+  return status
+}
+
+function getInitials(name = '') {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
+}
+
+function formatDate(date) {
+  if (!date) return 'Recently'
+  return new Date(date).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
 }
 
 function StatusBadge({ status }) {
+  const label = getStatus(status)
+
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${
-        badgeStyles[status] || 'bg-slate-100 text-slate-700'
+        badgeStyles[label] || 'bg-slate-100 text-slate-700'
       }`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
-      {status}
+      {label}
     </span>
   )
 }
@@ -217,7 +96,7 @@ function StatCard({ icon: Icon, label, value, note, iconClass }) {
 }
 
 export default function SuccessStories() {
-  const [stories, setStories] = useState(initialStories)
+  const [stories, setStories] = useState([])
   const [activeTab, setActiveTab] = useState('All Stories')
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All Categories')
@@ -226,49 +105,90 @@ export default function SuccessStories() {
   const [selected, setSelected] = useState([])
   const [page, setPage] = useState(1)
   const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [actionLoading, setActionLoading] = useState(false)
   const [menuId, setMenuId] = useState(null)
+  const [viewStory, setViewStory] = useState(null)
+
+  async function fetchStories() {
+    setLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch(`${API_URL}/admin/all`, {
+        method: 'GET',
+        credentials: 'include',
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to load stories.')
+      }
+
+      setStories(data.stories || [])
+      setSelected([])
+    } catch (err) {
+      setError(err.message || 'Unable to connect to the backend.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchStories()
+  }, [])
 
   const pendingCount = stories.filter(
-    (story) => story.status === 'Pending Review',
+    (story) => story.status === 'PENDING',
   ).length
 
   const approvedCount = stories.filter(
-    (story) => story.status === 'Approved',
+    (story) => story.status === 'APPROVED',
   ).length
 
-  const featuredCount = stories.filter((story) => story.featured).length
+  const featuredCount = stories.filter(
+    (story) => story.featured,
+  ).length
 
   const filteredStories = useMemo(() => {
     let result = [...stories]
 
     if (activeTab === 'Pending Review') {
-      result = result.filter((story) => story.status === 'Pending Review')
+      result = result.filter((story) => story.status === 'PENDING')
     } else if (activeTab === 'Approved') {
-      result = result.filter((story) => story.status === 'Approved')
+      result = result.filter((story) => story.status === 'APPROVED')
     } else if (activeTab === 'Featured Spotlight') {
-      result = result.filter((story) => story.featured)
+      result = result.filter(
+        (story) => story.featured && story.status === 'APPROVED',
+      )
     }
 
     if (category !== 'All Categories') {
-      result = result.filter((story) => story.category === category)
+      result = result.filter(
+        (story) => story.journeyType === category,
+      )
     }
 
     if (destination !== 'All Destinations') {
       result = result.filter((story) =>
-        story.destination.includes(destination),
+        story.destination
+          ?.toLowerCase()
+          .includes(destination.toLowerCase()),
       )
     }
 
     if (search.trim()) {
       const term = search.toLowerCase()
+
       result = result.filter((story) =>
         [
-          story.name,
-          story.university,
+          story.authorName,
           story.destination,
-          story.course,
-          story.agency,
-          story.quote,
+          story.journeyType,
+          story.content,
+          story.user?.email,
         ]
           .join(' ')
           .toLowerCase()
@@ -276,31 +196,91 @@ export default function SuccessStories() {
       )
     }
 
-    if (sort === 'Most Helpful') {
-      result.sort((a, b) => b.helpful - a.helpful)
-    } else if (sort === 'Most Viewed') {
-      result.sort((a, b) => b.views - a.views)
+    if (sort === 'Oldest First') {
+      result.sort(
+        (a, b) => new Date(a.createdAt) - new Date(b.createdAt),
+      )
+    } else {
+      result.sort(
+        (a, b) => new Date(b.createdAt) - new Date(a.createdAt),
+      )
     }
 
     return result
   }, [stories, activeTab, category, destination, search, sort])
 
   const pageSize = 6
-  const totalPages = Math.max(1, Math.ceil(filteredStories.length / pageSize))
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredStories.length / pageSize),
+  )
   const currentPage = Math.min(page, totalPages)
+
   const pageStories = filteredStories.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize,
   )
 
-  function updateStory(id, updates, message) {
-    setStories((current) =>
-      current.map((story) =>
-        story.id === id ? { ...story, ...updates } : story,
-      ),
+  async function updateStory(id, updates, message) {
+    setActionLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch(`${API_URL}/admin/${id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify(updates),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to update story.')
+      }
+
+      await fetchStories()
+      setNotice(message)
+      setMenuId(null)
+    } catch (err) {
+      setError(err.message || 'Unable to update story.')
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  async function deleteStory(story) {
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently delete ${story.authorName}'s story?`,
     )
-    setNotice(message)
-    setMenuId(null)
+
+    if (!confirmed) return
+
+    setActionLoading(true)
+    setError('')
+
+    try {
+      const response = await fetch(`${API_URL}/admin/${story.id}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to delete story.')
+      }
+
+      await fetchStories()
+      setNotice('Story deleted successfully.')
+      setMenuId(null)
+    } catch (err) {
+      setError(err.message || 'Unable to delete story.')
+    } finally {
+      setActionLoading(false)
+    }
   }
 
   function toggleSelected(id) {
@@ -311,77 +291,79 @@ export default function SuccessStories() {
     )
   }
 
-  function approveSelected() {
+  async function approveSelected() {
     if (!selected.length) {
       setNotice('Select at least one story first.')
       return
     }
 
-    setStories((current) =>
-      current.map((story) =>
-        selected.includes(story.id)
-          ? { ...story, status: 'Approved' }
-          : story,
-      ),
-    )
-    setSelected([])
-    setNotice('Selected stories approved.')
+    setActionLoading(true)
+    setError('')
+
+    try {
+      const results = await Promise.all(
+        selected.map((id) =>
+          fetch(`${API_URL}/admin/${id}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            body: JSON.stringify({ status: 'APPROVED' }),
+          }),
+        ),
+      )
+
+      const failed = results.find((response) => !response.ok)
+
+      if (failed) {
+        const data = await failed.json()
+        throw new Error(data.message || 'Some stories could not be approved.')
+      }
+
+      await fetchStories()
+      setNotice('Selected stories approved successfully.')
+    } catch (err) {
+      setError(err.message || 'Bulk approval failed.')
+    } finally {
+      setActionLoading(false)
+    }
   }
 
   function exportStories() {
     const rows = [
-      ['Name', 'Visa', 'Destination', 'Category', 'Status', 'Views', 'Helpful'],
+      ['Name', 'Destination', 'Journey Type', 'Story', 'Status', 'Featured', 'Date'],
       ...filteredStories.map((story) => [
-        story.name,
-        story.visa,
+        story.authorName,
         story.destination,
-        story.category,
-        story.status,
-        story.views,
-        story.helpful,
+        story.journeyType,
+        story.content,
+        getStatus(story.status),
+        story.featured ? 'Yes' : 'No',
+        formatDate(story.createdAt),
       ]),
     ]
 
     const csv = rows
       .map((row) =>
-        row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(','),
+        row
+          .map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`)
+          .join(','),
       )
       .join('\n')
 
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const blob = new Blob([csv], {
+      type: 'text/csv;charset=utf-8;',
+    })
+
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'agency-success-stories.csv'
+    link.download = 'futurepath-success-stories.csv'
     link.click()
     URL.revokeObjectURL(url)
+
     setNotice('Stories exported to CSV.')
-  }
-
-  function addStory() {
-    const newStory = {
-      id: Date.now(),
-      name: 'New Applicant',
-      initials: 'NA',
-      visa: 'Student Visa',
-      destination: 'Australia',
-      university: 'University to be confirmed',
-      course: 'Course to be confirmed',
-      agency: 'Pending verification',
-      quote: 'Add the applicant’s approved success story here.',
-      views: 0,
-      helpful: 0,
-      readTime: 1,
-      age: 'Just now',
-      status: 'Pending Review',
-      featured: false,
-      category: 'Student Visa',
-    }
-
-    setStories((current) => [newStory, ...current])
-    setActiveTab('All Stories')
-    setPage(1)
-    setNotice('A draft story was added. Edit its content before publishing.')
   }
 
   return (
@@ -393,6 +375,7 @@ export default function SuccessStories() {
             <div className="rounded-xl bg-emerald-100 p-3 text-emerald-900">
               <MessageSquare size={22} />
             </div>
+
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-bold tracking-tight">
@@ -402,39 +385,54 @@ export default function SuccessStories() {
                   Moderation Mode
                 </span>
               </div>
+
               <p className="mt-1 text-sm text-slate-600">
-                Review, approve, and spotlight authentic applicant journeys across accredited agencies.
+                Review, approve, reject, and feature submitted student journeys.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
             <button
+              onClick={fetchStories}
+              disabled={loading || actionLoading}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw size={16} />
+              Refresh
+            </button>
+
+            <button
               onClick={exportStories}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+              disabled={!filteredStories.length}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
             >
               <Download size={16} />
               Export CSV
             </button>
-            <button
-              onClick={addStory}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#004b32] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#006344]"
-            >
-              <Plus size={17} />
-              Add Story
-            </button>
           </div>
         </div>
+
+        {/* Errors */}
+        {error && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <span>{error}</span>
+            <button onClick={() => setError('')} aria-label="Dismiss error">
+              <X size={17} />
+            </button>
+          </div>
+        )}
 
         {/* Statistics */}
         <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             icon={MessageSquare}
             label="Total Stories"
-            value={284 + stories.length - initialStories.length}
-            note="+18 this month"
+            value={stories.length}
+            note="Database records"
             iconClass="bg-emerald-100 text-emerald-800"
           />
+
           <StatCard
             icon={ClipboardCheck}
             label="Pending Approval"
@@ -442,18 +440,20 @@ export default function SuccessStories() {
             note={`${pendingCount} need review`}
             iconClass="bg-red-100 text-red-700"
           />
+
           <StatCard
             icon={Star}
             label="Featured Stories"
-            value={48 + featuredCount - 2}
-            note="Homepage spotlight"
+            value={featuredCount}
+            note="Approved spotlight"
             iconClass="bg-blue-100 text-blue-800"
           />
+
           <StatCard
             icon={ThumbsUp}
-            label="Avg Candidate Rating"
-            value="4.8 ★★★★★"
-            note="Verified readers"
+            label="Approved Stories"
+            value={approvedCount}
+            note="Publicly visible"
             iconClass="bg-emerald-100 text-emerald-800"
           />
         </div>
@@ -489,9 +489,10 @@ export default function SuccessStories() {
                 </button>
               )
             })}
+
             <span className="ml-auto hidden items-center gap-1 self-center text-xs text-slate-500 xl:flex">
               <CalendarCheck size={13} />
-              Live synchronization active
+              Connected to PostgreSQL
             </span>
           </div>
 
@@ -504,8 +505,8 @@ export default function SuccessStories() {
                   setSearch(event.target.value)
                   setPage(1)
                 }}
-                placeholder="Search story author, institution or pathway..."
-                className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-slate-500"
+                placeholder="Search author, destination or story..."
+                className="w-full min-w-0 bg-transparent text-sm outline-none"
               />
             </label>
 
@@ -545,8 +546,7 @@ export default function SuccessStories() {
               className="rounded-lg border border-slate-200 bg-[#f0f4ff] px-3 py-2 text-sm outline-none"
             >
               <option>Most Recent</option>
-              <option>Most Helpful</option>
-              <option>Most Viewed</option>
+              <option>Oldest First</option>
             </select>
 
             <button
@@ -572,14 +572,17 @@ export default function SuccessStories() {
             <span className="text-sm font-medium text-emerald-950">
               {selected.length} story/stories selected
             </span>
+
             <div className="flex gap-2">
               <button
                 onClick={approveSelected}
-                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                disabled={actionLoading}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 <Check size={15} />
                 Approve Selected
               </button>
+
               <button
                 onClick={() => setSelected([])}
                 className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm text-slate-700"
@@ -591,239 +594,220 @@ export default function SuccessStories() {
         )}
 
         {/* Story cards */}
-        <div className="space-y-3">
-          {pageStories.map((story) => (
-            <article
-              key={story.id}
-              className={`rounded-xl border border-slate-100 bg-white p-4 shadow-sm ${
-                story.featured ? 'border-l-4 border-l-[#005b3b]' : ''
-              }`}
-            >
-              <div className="flex flex-col gap-4">
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="flex min-w-0 items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(story.id)}
-                      onChange={() => toggleSelected(story.id)}
-                      aria-label={`Select ${story.name}`}
-                      className="mt-3 h-4 w-4 accent-[#005b3b]"
-                    />
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-900">
-                      {story.initials}
-                    </div>
+        {loading ? (
+          <div className="rounded-xl border border-slate-100 bg-white px-6 py-16 text-center text-sm text-slate-500">
+            Loading stories from database...
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {pageStories.map((story) => (
+              <article
+                key={story.id}
+                className={`rounded-xl border border-slate-100 bg-white p-4 shadow-sm ${
+                  story.featured ? 'border-l-4 border-l-[#005b3b]' : ''
+                }`}
+              >
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(story.id)}
+                        onChange={() => toggleSelected(story.id)}
+                        aria-label={`Select ${story.authorName}`}
+                        className="mt-3 h-4 w-4 accent-[#005b3b]"
+                      />
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-base font-bold text-slate-900">
-                          {story.name}
-                        </h2>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-medium text-emerald-900">
-                          <ShieldCheck size={11} />
-                          Visa Granted
-                        </span>
-                        {story.featured && (
-                          <span className="rounded-full bg-blue-100 px-2 py-1 text-[10px] font-semibold text-blue-900">
-                            ★ Featured
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-emerald-900">
+                        {getInitials(story.authorName)}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-base font-bold text-slate-900">
+                            {story.authorName}
+                          </h2>
+
+                          {story.featured && (
+                            <span className="rounded-full bg-blue-100 px-2 py-1 text-[10px] font-semibold text-blue-900">
+                              ★ Featured
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+                          <span className="inline-flex items-center gap-1">
+                            <CalendarCheck size={12} />
+                            {story.journeyType}
                           </span>
-                        )}
-                      </div>
+                          <span>•</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Globe size={12} />
+                            {story.destination}
+                          </span>
+                        </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
-                        <span className="inline-flex items-center gap-1">
-                          <CalendarCheck size={12} />
-                          {story.visa}
-                        </span>
-                        <span>•</span>
-                        <span className="inline-flex items-center gap-1">
-                          <Globe size={12} />
-                          {story.destination}
-                        </span>
-                        <span className="text-amber-500">★★★★★</span>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Submitted by: {story.user?.name || story.authorName}
+                          {story.user?.email ? ` (${story.user.email})` : ''}
+                        </p>
                       </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2 self-start">
+                      <span className="text-xs text-slate-500">
+                        {formatDate(story.createdAt)}
+                      </span>
+                      <StatusBadge status={story.status} />
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2 self-start">
-                    <span className="text-xs text-slate-500">{story.age}</span>
-                    <StatusBadge status={story.status} />
-                  </div>
-                </div>
+                  <p className="text-sm leading-6 text-slate-700 lg:ml-[68px]">
+                    “{story.content}”
+                  </p>
 
-                <div className="ml-0 flex flex-wrap gap-2 lg:ml-[68px]">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-1 text-[10px] font-medium text-blue-900">
-                    <Building2 size={11} />
-                    {story.university}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-medium text-emerald-900">
-                    <ShieldCheck size={11} />
-                    {story.course}
-                  </span>
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-medium text-slate-700">
-                    Agency: {story.agency}
-                  </span>
-                </div>
+                  {story.adminNote && (
+                    <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 lg:ml-[68px]">
+                      Admin note: {story.adminNote}
+                    </p>
+                  )}
 
-                <p className="text-sm leading-6 text-slate-700 lg:ml-[68px]">
-                  “{story.quote}”
-                </p>
+                  <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock size={13} />
+                        Submitted {formatDate(story.createdAt)}
+                      </span>
+                      {story.agency?.name && (
+                        <span className="inline-flex items-center gap-1">
+                          <ShieldCheck size={13} />
+                          {story.agency.name}
+                        </span>
+                      )}
+                    </div>
 
-                <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
-                    <span className="inline-flex items-center gap-1">
-                      <Eye size={13} />
-                      {story.views.toLocaleString()} views
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <ThumbsUp size={13} />
-                      {story.helpful} helpful
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Clock size={13} />
-                      {story.readTime} min read
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {story.status === 'Pending Review' && (
-                      <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {story.status !== 'APPROVED' && (
                         <button
+                          disabled={actionLoading}
                           onClick={() =>
                             updateStory(
                               story.id,
-                              { status: 'Approved' },
-                              `${story.name}'s story was approved.`,
+                              { status: 'APPROVED' },
+                              `${story.authorName}'s story was approved.`,
                             )
                           }
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-300"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-300 disabled:opacity-50"
                         >
                           <Check size={13} />
                           Approve
                         </button>
+                      )}
+
+                      {story.status !== 'REJECTED' && (
                         <button
+                          disabled={actionLoading}
                           onClick={() =>
                             updateStory(
                               story.id,
-                              {
-                                featured: !story.featured,
-                                status: story.status,
-                              },
+                              { status: 'REJECTED', featured: false },
+                              `${story.authorName}'s story was rejected.`,
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-200 disabled:opacity-50"
+                        >
+                          <X size={13} />
+                          Reject
+                        </button>
+                      )}
+
+                      {story.status === 'APPROVED' && (
+                        <button
+                          disabled={actionLoading}
+                          onClick={() =>
+                            updateStory(
+                              story.id,
+                              { featured: !story.featured },
                               story.featured
                                 ? 'Story removed from featured spotlight.'
                                 : 'Story added to featured spotlight.',
                             )
                           }
-                          className="inline-flex items-center gap-1 rounded-lg bg-blue-100 px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-200"
+                          className="inline-flex items-center gap-1 rounded-lg bg-blue-100 px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-200 disabled:opacity-50"
                         >
                           <Star size={13} />
-                          Feature
+                          {story.featured ? 'Unfeature' : 'Feature'}
                         </button>
+                      )}
+
+                      <button
+                        onClick={() => setViewStory(story)}
+                        className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <Eye size={13} />
+                          View
+                        </span>
+                      </button>
+
+                      <div className="relative">
                         <button
                           onClick={() =>
-                            updateStory(
-                              story.id,
-                              { status: 'Rejected' },
-                              `${story.name}'s story was rejected.`,
-                            )
+                            setMenuId(menuId === story.id ? null : story.id)
                           }
-                          className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-200"
+                          aria-label={`More actions for ${story.authorName}`}
+                          className="rounded-lg bg-[#eef3ff] p-2 text-slate-700 hover:bg-slate-200"
                         >
-                          <X size={13} />
-                          Reject
+                          <MoreVertical size={15} />
                         </button>
-                      </>
-                    )}
 
-                    {story.status !== 'Pending Review' && (
-                      <button
-                        onClick={() =>
-                          updateStory(
-                            story.id,
-                            { featured: !story.featured },
-                            story.featured
-                              ? 'Story removed from featured spotlight.'
-                              : 'Story added to featured spotlight.',
-                          )
-                        }
-                        className="inline-flex items-center gap-1 rounded-lg bg-blue-100 px-3 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-200"
-                      >
-                        <Star size={13} />
-                        {story.featured ? 'Unfeature' : 'Feature on Hero'}
-                      </button>
-                    )}
+                        {menuId === story.id && (
+                          <div className="absolute right-0 z-20 mt-1 w-44 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                            <button
+                              onClick={() =>
+                                updateStory(
+                                  story.id,
+                                  { status: 'PENDING', featured: false },
+                                  'Story returned to pending review.',
+                                )
+                              }
+                              className="w-full rounded-md px-3 py-2 text-left text-xs hover:bg-slate-100"
+                            >
+                              Return to review
+                            </button>
 
-                    <button
-                      onClick={() =>
-                        setNotice(
-                          `${story.name}: ${story.quote}`,
-                        )
-                      }
-                      className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200"
-                    >
-                      View
-                    </button>
-
-                    <div className="relative">
-                      <button
-                        onClick={() =>
-                          setMenuId(menuId === story.id ? null : story.id)
-                        }
-                        aria-label={`More actions for ${story.name}`}
-                        className="rounded-lg bg-[#eef3ff] p-2 text-slate-700 hover:bg-slate-200"
-                      >
-                        <MoreVertical size={15} />
-                      </button>
-                      {menuId === story.id && (
-                        <div className="absolute right-0 z-20 mt-1 w-40 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
-                          <button
-                            onClick={() =>
-                              updateStory(
-                                story.id,
-                                { status: 'Pending Review' },
-                                'Story returned to pending review.',
-                              )
-                            }
-                            className="w-full rounded-md px-3 py-2 text-left text-xs hover:bg-slate-100"
-                          >
-                            Return to review
-                          </button>
-                          <button
-                            onClick={() =>
-                              updateStory(
-                                story.id,
-                                { featured: !story.featured },
-                                story.featured
-                                  ? 'Story removed from featured spotlight.'
-                                  : 'Story added to featured spotlight.',
-                              )
-                            }
-                            className="w-full rounded-md px-3 py-2 text-left text-xs hover:bg-slate-100"
-                          >
-                            {story.featured
-                              ? 'Remove featured'
-                              : 'Mark featured'}
-                          </button>
-                        </div>
-                      )}
+                            <button
+                              onClick={() => deleteStory(story)}
+                              className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-xs text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 size={13} />
+                              Delete story
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            ))}
 
-          {pageStories.length === 0 && (
-            <div className="rounded-xl border border-slate-100 bg-white px-6 py-12 text-center shadow-sm">
-              <MessageSquare className="mx-auto mb-3 text-slate-400" size={32} />
-              <h3 className="font-semibold text-slate-900">
-                No stories found
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                Try changing your search or filter options.
-              </p>
-            </div>
-          )}
-        </div>
+            {pageStories.length === 0 && (
+              <div className="rounded-xl border border-slate-100 bg-white px-6 py-12 text-center shadow-sm">
+                <MessageSquare
+                  className="mx-auto mb-3 text-slate-400"
+                  size={32}
+                />
+                <h3 className="font-semibold text-slate-900">
+                  No stories found
+                </h3>
+                <p className="mt-1 text-sm text-slate-500">
+                  Try changing your search or filter options.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Pagination */}
         <div className="mt-4 flex flex-col gap-3 rounded-xl border border-slate-100 bg-white p-3 text-sm shadow-sm sm:flex-row sm:items-center sm:justify-between">
@@ -833,14 +817,14 @@ export default function SuccessStories() {
               ? 0
               : (currentPage - 1) * pageSize + 1}
             –{Math.min(currentPage * pageSize, filteredStories.length)} of{' '}
-            {filteredStories.length} candidate records
+            {filteredStories.length} stories
           </p>
 
           <div className="flex items-center gap-1">
             <button
               disabled={currentPage === 1}
               onClick={() => setPage((value) => Math.max(1, value - 1))}
-              className="rounded-lg bg-[#eef3ff] p-2 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-lg bg-[#eef3ff] p-2 disabled:opacity-40"
               aria-label="Previous page"
             >
               <ChevronLeft size={15} />
@@ -867,7 +851,7 @@ export default function SuccessStories() {
               onClick={() =>
                 setPage((value) => Math.min(totalPages, value + 1))
               }
-              className="rounded-lg bg-[#eef3ff] p-2 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-lg bg-[#eef3ff] p-2 disabled:opacity-40"
               aria-label="Next page"
             >
               <ChevronRight size={15} />
@@ -875,6 +859,50 @@ export default function SuccessStories() {
           </div>
         </div>
 
+        {/* View story modal */}
+        {viewStory && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+            <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold">
+                    {viewStory.authorName}'s Story
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {viewStory.destination} · {viewStory.journeyType}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setViewStory(null)}
+                  aria-label="Close story"
+                  className="rounded-lg p-2 hover:bg-slate-100"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-slate-700">
+                {viewStory.content}
+              </p>
+
+              <div className="mt-5 border-t pt-4 text-xs text-slate-500">
+                Submitted: {formatDate(viewStory.createdAt)}
+                <br />
+                Account: {viewStory.user?.email || 'Not available'}
+              </div>
+
+              <button
+                onClick={() => setViewStory(null)}
+                className="mt-5 rounded-lg bg-[#004b32] px-5 py-2.5 text-sm font-semibold text-white"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Notification */}
         {notice && (
           <div className="fixed bottom-5 right-5 z-50 flex max-w-md items-start gap-3 rounded-xl border border-emerald-200 bg-white p-4 shadow-xl">
             <div className="rounded-full bg-emerald-100 p-1.5 text-emerald-800">

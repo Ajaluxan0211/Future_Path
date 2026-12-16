@@ -7,6 +7,10 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ==========================================
+// ENUMS
+// ==========================================
+
 enum UserRole {
   USER
   AGENCY
@@ -19,6 +23,28 @@ enum VerificationStatus {
   REJECTED
 }
 
+enum StoryStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ScamReportStatus {
+  NEW
+  INVESTIGATING
+  RESOLVED
+}
+
+enum ScamReportPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+// ==========================================
+// USER MODEL
+// ==========================================
+
 model User {
   id        String   @id @default(cuid())
   name      String
@@ -28,12 +54,19 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Existing agency relationship
+  // Agency relationship
   agency Agency?
 
   // Reviews written by this user
   reviews Review[]
+
+  // Stories submitted by this user
+  stories Story[]
 }
+
+// ==========================================
+// AGENCY MODEL
+// ==========================================
 
 model Agency {
   id                 String   @id @default(cuid())
@@ -63,47 +96,82 @@ model Agency {
   submittedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  // Existing user relationship
+  // Agency owner
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // Reviews received by this agency
   reviews Review[]
+
+  // Stories associated with this agency (optional)
+  stories Story[]
 }
+
+// ==========================================
+// AGENCY REVIEW MODEL
+// ==========================================
 
 model Review {
   id      String @id @default(cuid())
   rating  Int
   comment String @db.VarChar(2000)
 
-  // The agency being reviewed
+  // Agency being reviewed
   agencyId String
   agency   Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
 
-  // The user who wrote the review
+  // User who wrote the review
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Each user can review each agency only once
+  // One review per user per agency
   @@unique([agencyId, userId])
-  // Makes agency-specific review queries efficient
   @@index([agencyId, createdAt])
 }
 
-enum ScamReportStatus {
-  NEW
-  INVESTIGATING
-  RESOLVED
+// ==========================================
+// SUCCESS STORY MODEL
+// ==========================================
+
+model Story {
+  id String @id @default(cuid())
+
+  // Student story information
+  authorName  String
+  destination String
+  journeyType String
+  content     String @db.VarChar(5000)
+
+  // Admin moderation
+  status    StoryStatus @default(PENDING)
+  featured  Boolean     @default(false)
+  adminNote String?     @db.VarChar(2000)
+
+  // Student who submitted the story
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Optional associated agency
+  agencyId String?
+  agency   Agency? @relation(fields: [agencyId], references: [id])
+
+  // Timestamps
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  reviewedAt DateTime?
+
+  // Indexes for filtering and sorting
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([featured, createdAt])
 }
 
-enum ScamReportPriority {
-  LOW
-  MEDIUM
-  HIGH
-}
+// ==========================================
+// SCAM REPORT MODEL
+// ==========================================
 
 model ScamReport {
   id          String @id @default(cuid())
@@ -115,11 +183,13 @@ model ScamReport {
   reporterName  String?
   reporterEmail String?
 
+  // Report management
   status   ScamReportStatus   @default(NEW)
   priority ScamReportPriority @default(MEDIUM)
 
   adminNote String? @db.VarChar(5000)
 
+  // Timestamps
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   reviewedAt DateTime?

@@ -62,7 +62,7 @@ app.use("/api/countries", countryRoutes);
 // Database connection test
 // GET http://localhost:5000/api/db-check
 // --------------------------------------------------
-app.get("/api/db-check", async (_req, res) => {
+app.get("/api/db-check", requireAuth, requireAdmin, async (_req, res) => {
   try {
     const users = await prisma.user.count();
     const agencies = await prisma.agency.count();

@@ -97,7 +97,7 @@ export default function Login() {
       if (role === "admin") {
         navigate("/admin", { replace: true });
       } else if (role === "agency") {
-        navigate("/agency/dashboard", { replace: true });
+        navigate("/agency/application-status", { replace: true });
       } else {
         navigate("/", { replace: true });
       }

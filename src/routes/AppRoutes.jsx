@@ -10,7 +10,7 @@ import Countries from '../pages/Countries/Countries'
 import Visas from '../pages/Visas/Visas'
 import Courses from '../pages/Courses/Courses'
 import CourseApply from '../pages/Courses/CourseApply'
-import Universities from '../pages/Universities/Universities'
+import Universities, { UniversityDetail } from '../pages/Universities/Universities'
 import EligibilityChecker from '../pages/EligibilityChecker/EligibilityChecker'
 import Scholarships from '../pages/Scholarships/Scholarships'
 import CountryComparison from '../pages/CountryComparison/CountryComparison'
@@ -64,7 +64,7 @@ export default function AppRoutes() {
 
         {/* Universities */}
         <Route path="/universities" element={<Universities />} />
-        <Route path="/universities/:id" element={<Universities />} />
+        <Route path="/universities/:id" element={<UniversityDetail />} />
 
         {/* Eligibility */}
         <Route path="/eligibility" element={<EligibilityChecker />} />

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import Footer from '../../components/Footer'
 import {
   Search, Clock, Shield, Calendar,
@@ -144,7 +144,8 @@ const QUICK_LINKS = [
 ══════════════════════════════════════ */
 export default function Courses() {
   const navigate = useNavigate()
-  const [search, setSearch] = useState('')
+  const [searchParams] = useSearchParams()
+  const [search, setSearch] = useState(() => searchParams.get('q') || '')
   const [country, setCountry] = useState('All Countries')
   const [level, setLevel] = useState('All Levels')
   const [field, setField] = useState('All Fields')

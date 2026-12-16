@@ -43,6 +43,43 @@ const EMPTY_FORM = {
 
 const STATUS_OPTIONS = ["ACTIVE", "INACTIVE", "PENDING"];
 
+function Field({ form, onChange, label, name, type = "text", placeholder = "", ...props }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-semibold text-slate-700">
+        {label}
+      </span>
+      <input
+        type={type}
+        name={name}
+        value={form[name] ?? ""}
+        onChange={onChange}
+        placeholder={placeholder}
+        {...props}
+        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+      />
+    </label>
+  );
+}
+
+function TextArea({ form, onChange, label, name, placeholder = "" }) {
+  return (
+    <label className="block">
+      <span className="mb-1.5 block text-sm font-semibold text-slate-700">
+        {label}
+      </span>
+      <textarea
+        name={name}
+        value={form[name] ?? ""}
+        onChange={onChange}
+        placeholder={placeholder}
+        rows={3}
+        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+      />
+    </label>
+  );
+}
+
 function toFormData(country) {
   return {
     ...EMPTY_FORM,
@@ -302,39 +339,6 @@ export default function CountryComparison() {
       setError(err.message || "Unable to deactivate country.");
     }
   };
-
-  const Field = ({ label, name, type = "text", placeholder = "", ...props }) => (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold text-slate-700">
-        {label}
-      </span>
-      <input
-        type={type}
-        name={name}
-        value={form[name] ?? ""}
-        onChange={updateField}
-        placeholder={placeholder}
-        {...props}
-        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-      />
-    </label>
-  );
-
-  const TextArea = ({ label, name, placeholder = "" }) => (
-    <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold text-slate-700">
-        {label}
-      </span>
-      <textarea
-        name={name}
-        value={form[name] ?? ""}
-        onChange={updateField}
-        placeholder={placeholder}
-        rows={3}
-        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-      />
-    </label>
-  );
 
   return (
     <div className="min-h-screen bg-[#F0F7F4] p-4 sm:p-7">
@@ -631,9 +635,9 @@ export default function CountryComparison() {
                 </h3>
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Country name *" name="name" placeholder="Australia" />
-                  <Field label="Country code *" name="code" placeholder="AU" maxLength={3} />
-                  <Field label="Flag emoji" name="flag" placeholder="🇦🇺" />
+                  <Field form={form} onChange={updateField} label="Country name *" name="name" placeholder="Australia" />
+                  <Field form={form} onChange={updateField} label="Country code *" name="code" placeholder="AU" maxLength={3} />
+                  <Field form={form} onChange={updateField} label="Flag emoji" name="flag" placeholder="🇦🇺" />
 
                   <label className="block">
                     <span className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -673,6 +677,8 @@ export default function CountryComparison() {
                   </label>
 
                   <Field
+                    form={form}
+                    onChange={updateField}
                     label="Country image URL / asset path"
                     name="image"
                     placeholder="/assets/countries/australia.jpg"
@@ -697,6 +703,8 @@ export default function CountryComparison() {
 
                 <div className="mt-4">
                   <TextArea
+                    form={form}
+                    onChange={updateField}
                     label="Country description"
                     name="description"
                     placeholder="Describe this destination..."
@@ -711,12 +719,12 @@ export default function CountryComparison() {
                 </h3>
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Minimum tuition" name="tuitionMin" type="number" min="0" />
-                  <Field label="Maximum tuition" name="tuitionMax" type="number" min="0" />
-                  <Field label="Tuition currency" name="tuitionCurrency" placeholder="AUD" />
-                  <Field label="Universities listed" name="universities" type="number" min="0" />
-                  <Field label="Scholarships available" name="scholarships" type="number" min="0" />
-                  <Field label="Popular courses (comma separated)" name="popularCourses" placeholder="IT, Nursing, Business" />
+                  <Field form={form} onChange={updateField} label="Minimum tuition" name="tuitionMin" type="number" min="0" />
+                  <Field form={form} onChange={updateField} label="Maximum tuition" name="tuitionMax" type="number" min="0" />
+                  <Field form={form} onChange={updateField} label="Tuition currency" name="tuitionCurrency" placeholder="AUD" />
+                  <Field form={form} onChange={updateField} label="Universities listed" name="universities" type="number" min="0" />
+                  <Field form={form} onChange={updateField} label="Scholarships available" name="scholarships" type="number" min="0" />
+                  <Field form={form} onChange={updateField} label="Popular courses (comma separated)" name="popularCourses" placeholder="IT, Nursing, Business" />
                 </div>
               </section>
 
@@ -727,12 +735,12 @@ export default function CountryComparison() {
                 </h3>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Visa fee" name="visaFee" placeholder="AUD 710" />
-                  <Field label="Processing time" name="processingTime" placeholder="4–8 weeks" />
-                  <Field label="Post-study work" name="postStudyWork" placeholder="2–6 years" />
-                  <Field label="PR pathway" name="prPathway" placeholder="Structured" />
-                  <Field label="Available visa types (comma separated)" name="visas" placeholder="Student, Work, Visit" />
-                  <Field label="Cost of living" name="costOfLiving" placeholder="High / Moderate / Low" />
+                  <Field form={form} onChange={updateField} label="Visa fee" name="visaFee" placeholder="AUD 710" />
+                  <Field form={form} onChange={updateField} label="Processing time" name="processingTime" placeholder="4–8 weeks" />
+                  <Field form={form} onChange={updateField} label="Post-study work" name="postStudyWork" placeholder="2–6 years" />
+                  <Field form={form} onChange={updateField} label="PR pathway" name="prPathway" placeholder="Structured" />
+                  <Field form={form} onChange={updateField} label="Available visa types (comma separated)" name="visas" placeholder="Student, Work, Visit" />
+                  <Field form={form} onChange={updateField} label="Cost of living" name="costOfLiving" placeholder="High / Moderate / Low" />
                 </div>
               </section>
 
@@ -743,10 +751,10 @@ export default function CountryComparison() {
                 </h3>
 
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Approval rate (%)" name="approval" type="number" min="0" max="100" />
-                  <Field label="Tags (comma separated)" name="tags" placeholder="Work rights, Post-study visa" />
-                  <Field label="SEO title" name="seoTitle" />
-                  <TextArea label="SEO description" name="seoDescription" />
+                  <Field form={form} onChange={updateField} label="Approval rate (%)" name="approval" type="number" min="0" max="100" />
+                  <Field form={form} onChange={updateField} label="Tags (comma separated)" name="tags" placeholder="Work rights, Post-study visa" />
+                  <Field form={form} onChange={updateField} label="SEO title" name="seoTitle" />
+                  <TextArea form={form} onChange={updateField} label="SEO description" name="seoDescription" />
                 </div>
               </section>
 

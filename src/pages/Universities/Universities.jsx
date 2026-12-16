@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { Search, ArrowRight, Sparkles, GitCompare, Plus } from 'lucide-react'
 
 /* ══════════════════════════════════════
@@ -36,8 +36,22 @@ const POPULAR_FIELDS = [
 ]
 
 const COUNTRIES = ['Country', 'Australia', 'Canada', 'United Kingdom', 'Germany', 'New Zealand', 'Ireland', 'Netherlands', 'Singapore']
-const FIELDS     = ['Field of Study', 'Cyber Security', 'Computer Science', 'Business Management', 'Nursing', 'Engineering', 'Data Science']
+const FIELDS     = ['Field of Study', 'Cyber Security', 'Nursing', 'Data Science', 'MBA', 'Psychology', 'Computer Science', 'Business Management', 'Engineering']
 const RANKINGS    = ['Ranking', 'Top 50', 'Top 100', 'Top 200', 'Top 500']
+const HAS_FIELD_METADATA = UNIVERSITIES.some((university) =>
+  Boolean(university.field) || (Array.isArray(university.fields) && university.fields.length > 0)
+)
+
+function universityHasField(university, selectedField) {
+  const fields = [
+    ...(Array.isArray(university.fields) ? university.fields : []),
+    ...(university.field ? [university.field] : []),
+  ]
+
+  return fields.some((universityField) =>
+    typeof universityField === 'string' && universityField.toLowerCase() === selectedField.toLowerCase()
+  )
+}
 
 /* ══════════════════════════════════════
    COMPONENT
@@ -51,9 +65,15 @@ export default function Universities() {
   const [visible,   setVisible]   = useState(12)
 
   const filtered = UNIVERSITIES.filter(u => {
-    const matchSearch  = search === '' || u.name.toLowerCase().includes(search.toLowerCase()) || u.country.toLowerCase().includes(search.toLowerCase())
-    const matchCountry = country === 'Country' || u.country === country
-    return matchSearch && matchCountry
+    const term = search.trim().toLowerCase()
+    const matchSearch = term === '' || u.name.toLowerCase().includes(term) || u.country.toLowerCase().includes(term)
+    const selectedCountry = country === 'United Kingdom' ? 'UK' : country
+    const matchCountry = country === 'Country' || u.country === selectedCountry
+    const matchField = field === 'Field of Study' || universityHasField(u, field)
+    const rankLimit = ranking === 'Ranking' ? null : Number(ranking.replace('Top ', ''))
+    const matchRanking = rankLimit === null || (Number.isFinite(Number(u.qs)) && Number(u.qs) <= rankLimit)
+
+    return matchSearch && matchCountry && matchField && matchRanking
   })
 
   const shown = filtered.slice(0, visible)
@@ -107,11 +127,27 @@ export default function Universities() {
           </div>
 
           <button
+            type="button"
             className="flex items-center justify-center w-10 h-10 rounded-lg text-white flex-shrink-0 hover:opacity-90 transition-opacity"
             style={{ backgroundColor: '#0D5C3A' }}
           >
             <Search size={16} />
           </button>
+          {(search || country !== 'Country' || field !== 'Field of Study' || ranking !== 'Ranking') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('')
+                setCountry('Country')
+                setField('Field of Study')
+                setRanking('Ranking')
+                setVisible(12)
+              }}
+              className="text-sm font-semibold text-gray-600 underline underline-offset-2 hover:text-gray-900"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       </div>
 
@@ -120,6 +156,14 @@ export default function Universities() {
 
         {/* LEFT: grid */}
         <div className="flex-1 min-w-0">
+          {shown.length === 0 ? (
+            <div className="rounded-2xl border border-gray-200 bg-white p-6 text-sm text-gray-600">
+              {field !== 'Field of Study'
+                && !HAS_FIELD_METADATA
+                ? 'Field of study data is not available for these university listings.'
+                : 'No universities match the selected filters.'}
+            </div>
+          ) : (
           <div className="grid grid-cols-3 gap-5">
             {shown.map(u => (
               <div key={u.id}
@@ -189,6 +233,7 @@ export default function Universities() {
               </div>
             ))}
           </div>
+          )}
 
           {/* Load more */}
           {visible < filtered.length && (
@@ -228,6 +273,7 @@ export default function Universities() {
             <div className="flex flex-wrap gap-2">
               {POPULAR_FIELDS.map(f => (
                 <button key={f.label}
+                  onClick={() => setField(f.label)}
                   className="text-xs font-semibold px-3 py-1.5 rounded-full transition-opacity hover:opacity-80"
                   style={{ backgroundColor: f.bg, color: f.text }}
                 >
@@ -274,6 +320,72 @@ export default function Universities() {
           </div>
 
         </div>
+      </div>
+    </div>
+  )
+}
+
+export function UniversityDetail() {
+  const navigate = useNavigate()
+  const { id } = useParams()
+  const university = UNIVERSITIES.find((item) => String(item.id) === id)
+
+  if (!university) {
+    return (
+      <div className="min-h-screen bg-[#F0F7F4] px-8 py-12">
+        <div className="mx-auto max-w-3xl rounded-2xl border border-gray-200 bg-white p-8">
+          <h1 className="text-2xl font-bold text-gray-900">University not found</h1>
+          <p className="mt-2 text-sm text-gray-600">This university ID does not match an available listing.</p>
+          <button
+            type="button"
+            onClick={() => navigate('/universities')}
+            className="mt-5 rounded-lg px-4 py-2 text-sm font-semibold text-white"
+            style={{ backgroundColor: '#0D5C3A' }}
+          >
+            Browse universities
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F0F7F4] px-8 py-8">
+      <div className="mx-auto max-w-4xl">
+        <button
+          type="button"
+          onClick={() => navigate('/universities')}
+          className="mb-5 text-sm font-semibold text-gray-600 hover:text-gray-900"
+        >
+          ← All universities
+        </button>
+        <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
+          <div className="flex min-h-36 items-center justify-center" style={{ backgroundColor: university.color }}>
+            <span className="text-4xl font-bold tracking-wide text-white">{university.code}</span>
+          </div>
+          <div className="p-6 sm:p-8">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm text-gray-500">{university.flag} {university.country}</p>
+                <h1 className="mt-1 text-2xl font-bold text-gray-900">{university.name}</h1>
+              </div>
+              <span className="rounded-full px-3 py-1 text-sm font-bold" style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8' }}>
+                QS #{university.qs}
+              </span>
+            </div>
+            <dl className="mt-7 grid gap-4 sm:grid-cols-2">
+              <div className="rounded-xl bg-gray-50 p-4">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">Estimated tuition</dt>
+                <dd className="mt-1 text-base font-semibold text-gray-800">From {university.tuition}/yr</dd>
+              </div>
+              <div className="rounded-xl bg-gray-50 p-4">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-gray-400">IELTS overall</dt>
+                <dd className="mt-1 text-base font-semibold text-gray-800">{university.ielts}</dd>
+              </div>
+            </dl>
+            <p className="mt-5 text-xs text-gray-400">Details shown are limited to information available in the current university listing.</p>
+          </div>
+        </section>
       </div>
     </div>
   )

@@ -10,6 +10,7 @@ import agencyRoutes from "./routes/agency.routes.js";
 import reviewRoutes from './routes/review.routes.js'
 import scamReportRoutes from "./routes/scamReport.routes.js";
 import storyRoutes from "./routes/story.routes.js";
+import countryRoutes from "./routes/country.routes.js";
 
 const app = express();
 
@@ -46,6 +47,7 @@ app.use("/api/agency", agencyRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/scam-reports", scamReportRoutes);
 app.use("/api/stories", storyRoutes);
+app.use("/api/countries", countryRoutes);
 
 // --------------------------------------------------
 // Database connection test

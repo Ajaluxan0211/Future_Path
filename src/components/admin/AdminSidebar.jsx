@@ -7,6 +7,7 @@ import {
   Users,
   ShieldAlert,
   Globe,
+  GitCompareArrows,
   FileText,
   BookOpen,
   GraduationCap,
@@ -26,13 +27,17 @@ const NAV_ITEMS = [
   { label: 'Agencies', path: '/admin/agencies', icon: Building2 },
   { label: 'Users', path: '/admin/users', icon: Users },
   { label: 'Scam Reports', path: '/admin/scam-reports', icon: ShieldAlert, badge: 8 },
+
+  // Country management
   { label: 'Countries', path: '/admin/countries', icon: Globe },
+  { label: 'Country Comparison', path: '/admin/country-comparison', icon: GitCompareArrows },
+
   { label: 'Visas', path: '/admin/visas', icon: FileText },
   { label: 'Courses', path: '/admin/courses', icon: BookOpen },
   { label: 'Universities', path: '/admin/universities', icon: GraduationCap },
   { label: 'Scholarships', path: '/admin/scholarships', icon: Award },
- { label: 'Success Stories', path: '/admin/stories', icon: HeartHandshake },
-{ label: 'Analytics & Reports', path: '/admin/analytics', icon: BarChart3 },
+  { label: 'Success Stories', path: '/admin/stories', icon: HeartHandshake },
+  { label: 'Analytics & Reports', path: '/admin/analytics', icon: BarChart3 },
   { label: 'Notifications', path: '/admin/notifications', icon: Bell },
   { label: 'Admin Users & Roles', path: '/admin/admin-users', icon: UserCog },
   { label: 'Audit Logs', path: '/admin/audit-logs', icon: ClipboardList },

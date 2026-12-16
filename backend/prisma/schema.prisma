@@ -41,6 +41,12 @@ enum ScamReportPriority {
   HIGH
 }
 
+enum CountryStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+}
+
 // ==========================================
 // USER MODEL
 // ==========================================
@@ -54,13 +60,8 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Agency relationship
-  agency Agency?
-
-  // Reviews written by this user
+  agency  Agency?
   reviews Review[]
-
-  // Stories submitted by this user
   stories Story[]
 }
 
@@ -81,13 +82,11 @@ model Agency {
   services           String[] @default([])
   operatingCountries String[] @default([])
 
-  // Uploaded verification documents
   businessRegistrationUrl  String?
   migrationLicenseUrl      String?
   governmentCertificateUrl String?
   officePhotoUrl           String?
 
-  // Admin verification
   verificationStatus VerificationStatus @default(PENDING)
   rejectionReason    String?
   reviewedAt         DateTime?
@@ -96,14 +95,10 @@ model Agency {
   submittedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  // Agency owner
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Reviews received by this agency
   reviews Review[]
-
-  // Stories associated with this agency (optional)
   stories Story[]
 }
 
@@ -116,18 +111,15 @@ model Review {
   rating  Int
   comment String @db.VarChar(2000)
 
-  // Agency being reviewed
   agencyId String
   agency   Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
 
-  // User who wrote the review
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // One review per user per agency
   @@unique([agencyId, userId])
   @@index([agencyId, createdAt])
 }
@@ -139,31 +131,25 @@ model Review {
 model Story {
   id String @id @default(cuid())
 
-  // Student story information
   authorName  String
   destination String
   journeyType String
   content     String @db.VarChar(5000)
 
-  // Admin moderation
   status    StoryStatus @default(PENDING)
   featured  Boolean     @default(false)
   adminNote String?     @db.VarChar(2000)
 
-  // Student who submitted the story
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Optional associated agency
   agencyId String?
   agency   Agency? @relation(fields: [agencyId], references: [id])
 
-  // Timestamps
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   reviewedAt DateTime?
 
-  // Indexes for filtering and sorting
   @@index([status, createdAt])
   @@index([userId])
   @@index([featured, createdAt])
@@ -183,17 +169,62 @@ model ScamReport {
   reporterName  String?
   reporterEmail String?
 
-  // Report management
   status   ScamReportStatus   @default(NEW)
   priority ScamReportPriority @default(MEDIUM)
 
   adminNote String? @db.VarChar(5000)
 
-  // Timestamps
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   reviewedAt DateTime?
 
   @@index([status, createdAt])
   @@index([agencyName])
+}
+
+// ==========================================
+// COUNTRY MODEL
+// ==========================================
+
+model Country {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  code        String  @unique
+  flag        String  @default("🌍")
+  region      String
+  image       String?
+  description String? @db.Text
+
+  // Tuition information
+  tuitionMin      Int    @default(0)
+  tuitionMax      Int    @default(0)
+  tuitionCurrency String @default("USD")
+
+  // General country information
+  approval Int      @default(0)
+  tags     String[] @default([])
+  visas    String[] @default([])
+
+  universities Int @default(0)
+  scholarships Int @default(0)
+
+  // Country comparison information
+  visaFee        String?
+  processingTime String?
+  postStudyWork  String?
+  costOfLiving   String?
+  prPathway      String?
+  popularCourses String[] @default([])
+
+  // SEO information
+  seoTitle       String?
+  seoDescription String? @db.Text
+
+  // Country availability
+  status CountryStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, region])
 }

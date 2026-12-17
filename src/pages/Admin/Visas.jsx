@@ -39,8 +39,9 @@ async function apiRequest(path, options = {}) {
         ...options.headers,
       },
     })
-  } catch {
-    throw new Error('Unable to reach the service. Check your connection and retry.')
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw new Error('Unable to reach the service. Check your connection and retry.', { cause: error })
   }
   const body = await response.json().catch(() => null)
   if (!response.ok) {

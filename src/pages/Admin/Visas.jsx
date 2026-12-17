@@ -1,48 +1,79 @@
-
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  FileText,
   AlertTriangle,
-  TrendingUp,
-  Clock,
-  Search,
-  Download,
-  Plus,
-  Pencil,
-  X,
+  Archive,
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
+  FileText,
+  Pencil,
+  Plus,
+  Search,
+  TrendingUp,
+  X,
 } from 'lucide-react'
+import API_URL from '../../config/api'
 
-const initialVisas = [
-  { id: 1, name: 'Student Visa', subclass: 'Subclass 500', country: 'Australia', flag: '🇦🇺', category: 'Student', fee: 710, currency: 'AUD', min: 4, max: 6, approval: 88, sync: 'Mar 2026', status: 'Active', rights: '48 hrs/fortnight', postStudy: '2–4 years' },
-  { id: 2, name: 'Study Permit (SDS/Non-SDS)', subclass: 'Study Permit', country: 'Canada', flag: '🇨🇦', category: 'Student', fee: 150, currency: 'CAD', min: 8, max: 12, approval: 83, sync: 'Feb 2026', status: 'Active', rights: '24 hrs/week', postStudy: 'Up to 3 years' },
-  { id: 3, name: 'Student Route (Tier 4)', subclass: 'Student Route', country: 'United Kingdom', flag: '🇬🇧', category: 'Student', fee: 490, currency: 'GBP', min: 3, max: 3, approval: 85, sync: 'Mar 2026', status: 'Active', rights: '20 hrs/week', postStudy: '2 years' },
-  { id: 4, name: 'National Visa for Study (D)', subclass: 'Type D', country: 'Germany', flag: '🇩🇪', category: 'Student', fee: 75, currency: 'EUR', min: 4, max: 12, approval: 79, sync: 'Jan 2026', status: 'Active', rights: '20 hrs/week', postStudy: '18 months' },
-  { id: 5, name: 'Temporary Skill Shortage (482)', subclass: 'Subclass 482', country: 'Australia', flag: '🇦🇺', category: 'Work', fee: 315, currency: 'AUD', min: 12, max: 16, approval: 76, sync: 'Feb 2026', status: 'Active', rights: 'Full-time', postStudy: 'N/A' },
-  { id: 6, name: 'Employer-Specific Work Permit', subclass: 'Work Permit', country: 'Canada', flag: '🇨🇦', category: 'Work', fee: 155, currency: 'CAD', min: 5, max: 10, approval: 72, sync: 'Jan 2026', status: 'Active', rights: 'Full-time', postStudy: 'N/A' },
-  { id: 7, name: 'Skilled Worker Visa', subclass: 'Skilled Worker', country: 'United Kingdom', flag: '🇬🇧', category: 'Work', fee: 610, currency: 'GBP', min: 3, max: 8, approval: 80, sync: 'Mar 2026', status: 'Active', rights: 'Full-time', postStudy: 'N/A' },
-  { id: 8, name: 'Visitor Visa (Subclass 600)', subclass: 'Subclass 600', country: 'Australia', flag: '🇦🇺', category: 'Visit', fee: 145, currency: 'AUD', min: 2, max: 4, approval: 91, sync: 'Mar 2026', status: 'Active', rights: 'Not permitted', postStudy: 'N/A' },
-  { id: 9, name: 'Temporary Resident Visa (V-1)', subclass: 'Visitor Visa', country: 'Canada', flag: '🇨🇦', category: 'Visit', fee: 100, currency: 'CAD', min: 2, max: 8, approval: 64, sync: 'Jan 2026', status: 'Active', rights: 'Not permitted', postStudy: 'N/A' },
-  { id: 10, name: 'Standard Visitor Visa', subclass: 'Visitor Visa', country: 'United Kingdom', flag: '🇬🇧', category: 'Visit', fee: 115, currency: 'GBP', min: 3, max: 3, approval: 78, sync: 'Mar 2026', status: 'Active', rights: 'Not permitted', postStudy: 'N/A' },
-  { id: 11, name: 'Fee Paying Student Visa', subclass: 'Student Visa', country: 'New Zealand', flag: '🇳🇿', category: 'Student', fee: 375, currency: 'NZD', min: 4, max: 6, approval: 90, sync: 'Mar 2026', status: 'Active', rights: '20 hrs/week', postStudy: '1–3 years' },
-  { id: 12, name: 'Study Visa (Stamp 2)', subclass: 'Stamp 2', country: 'Ireland', flag: '🇮🇪', category: 'Student', fee: 60, currency: 'EUR', min: 2, max: 8, approval: 82, sync: 'Feb 2026', status: 'Active', rights: '20 hrs/week', postStudy: 'Varies' },
-  { id: 13, name: 'EU Blue Card (Work)', subclass: 'EU Blue Card', country: 'Germany', flag: '🇩🇪', category: 'Work', fee: 75, currency: 'EUR', min: 4, max: 8, approval: 74, sync: 'Jan 2026', status: 'Active', rights: 'Full-time', postStudy: 'N/A' },
-  { id: 14, name: "Student's Pass (STP - ICA)", subclass: 'Student Pass', country: 'Singapore', flag: '🇸🇬', category: 'Student', fee: 30, currency: 'SGD', min: 4, max: 4, approval: 87, sync: 'Dec 2025', status: 'Active', rights: 'Limited', postStudy: 'Varies' },
-  { id: 15, name: 'Green Visa for Investors', subclass: 'Investor Visa', country: 'UAE', flag: '🇦🇪', category: 'Business', fee: 370, currency: 'AED', min: 2, max: 3, approval: 92, sync: 'Mar 2026', status: 'Active', rights: 'As permitted', postStudy: 'N/A' },
-]
-
+const pageSize = 15
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-[#087653] focus:ring-2 focus:ring-[#087653]/10'
 const labelClass = 'mb-1.5 block text-xs font-semibold text-slate-600'
+
+function safeMessage(status) {
+  if (status === 401) return 'Your session has expired. Sign in again and retry.'
+  if (status === 403) return 'Administrator access is required for this action.'
+  if (status === 404) return 'This visa record could not be found. Refresh the list and retry.'
+  if (status === 409) return 'A visa with this name and country already exists.'
+  if (status === 400) return 'Some visa details are invalid. Review the fields and retry.'
+  return 'The request could not be completed. Please try again.'
+}
+
+async function apiRequest(path, options = {}) {
+  let response
+  try {
+    response = await fetch(API_URL + path, {
+      ...options,
+      credentials: 'include',
+      headers: {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...options.headers,
+      },
+    })
+  } catch {
+    throw new Error('Unable to reach the service. Check your connection and retry.')
+  }
+  const body = await response.json().catch(() => null)
+  if (!response.ok) {
+    const error = new Error(safeMessage(response.status))
+    error.status = response.status
+    throw error
+  }
+  return body
+}
+
+function queryString(values) {
+  const params = new URLSearchParams()
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== '' && value !== null && value !== undefined) {
+      params.set(key, String(value))
+    }
+  })
+  return params.toString()
+}
+
+function slugify(value) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'visa'
+}
 
 function StatCard({ icon: Icon, label, value, note, iconColor = 'bg-emerald-100 text-[#087653]' }) {
   return (
     <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5">
       <div className="flex items-start justify-between gap-2">
-        <div className={`rounded-xl p-2.5 ${iconColor}`}>
-          <Icon size={19} />
-        </div>
+        <div className={'rounded-xl p-2.5 ' + iconColor}><Icon size={19} /></div>
         <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-[#087653]">{note}</span>
       </div>
       <p className="mt-3 text-2xl font-bold tracking-tight text-[#075b3b] sm:text-3xl">{value}</p>
@@ -51,63 +82,422 @@ function StatCard({ icon: Icon, label, value, note, iconColor = 'bg-emerald-100 
   )
 }
 
+function emptyForm() {
+  return {
+    id: null,
+    slug: '',
+    name: '',
+    countryId: '',
+    category: '',
+    summary: '',
+    feeAmount: '',
+    feeCurrency: '',
+    processingMin: '',
+    processingMax: '',
+    processingUnit: '',
+    workRights: '',
+    postStudyWork: '',
+    status: 'DRAFT',
+    requirements: [],
+    steps: [],
+  }
+}
+
+function toForm(visa) {
+  if (!visa) return emptyForm()
+  return {
+    id: visa.id,
+    slug: visa.slug || '',
+    name: visa.name || '',
+    countryId: visa.countryId || '',
+    category: visa.category || '',
+    summary: visa.summary || '',
+    feeAmount: visa.feeAmount == null ? '' : String(visa.feeAmount),
+    feeCurrency: visa.feeCurrency || '',
+    processingMin: visa.processingMin == null ? '' : String(visa.processingMin),
+    processingMax: visa.processingMax == null ? '' : String(visa.processingMax),
+    processingUnit: visa.processingUnit || '',
+    workRights: visa.workRights || '',
+    postStudyWork: visa.postStudyWork || '',
+    status: visa.status || 'DRAFT',
+    requirements: (visa.requirements || []).map((item) => ({
+      kind: item.kind || 'REQUIREMENT',
+      title: item.title || '',
+      details: item.details || '',
+      isRequired: item.isRequired ?? true,
+    })),
+    steps: (visa.steps || []).map((item) => ({
+      title: item.title || '',
+      description: item.description || '',
+    })),
+  }
+}
+
+function formatProcessing(visa) {
+  if (visa.processingMin == null && visa.processingMax == null) return '—'
+  const min = visa.processingMin
+  const max = visa.processingMax ?? min
+  const range = min === max ? String(min) : String(min) + '–' + String(max)
+  const unit = (visa.processingUnit || '').toLowerCase()
+  return range + (unit ? ' ' + unit + (min === 1 && max === 1 ? '' : 's') : '')
+}
+
+function formatFee(visa) {
+  if (visa.feeAmount == null) return '—'
+  return (visa.feeCurrency || '') + ' ' + Number(visa.feeAmount).toLocaleString()
+}
+
+function reorder(list, index, offset) {
+  const target = index + offset
+  if (target < 0 || target >= list.length) return list
+  const next = [...list]
+  const [item] = next.splice(index, 1)
+  next.splice(target, 0, item)
+  return next
+}
+
 export default function Visas() {
-  const [visas, setVisas] = useState(initialVisas)
+  const [visas, setVisas] = useState([])
+  const [countries, setCountries] = useState([])
   const [search, setSearch] = useState('')
-  const [countryFilter, setCountryFilter] = useState('All Countries')
-  const [categoryFilter, setCategoryFilter] = useState('All Categories')
-  const [statusFilter, setStatusFilter] = useState('All Statuses')
-  const [selectedVisa, setSelectedVisa] = useState(null)
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [countryFilter, setCountryFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('UNARCHIVED')
+  const [sortBy, setSortBy] = useState('recent')
   const [page, setPage] = useState(1)
-  const [savedMessage, setSavedMessage] = useState('')
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 0 })
+  const [metrics, setMetrics] = useState(null)
+  const [selectedVisa, setSelectedVisa] = useState(null)
   const [showAddForm, setShowAddForm] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [countriesLoading, setCountriesLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const [error, setError] = useState('')
+  const [countryError, setCountryError] = useState('')
+  const [notice, setNotice] = useState(null)
+  const [refreshKey, setRefreshKey] = useState(0)
 
-  const filteredVisas = useMemo(() => {
-    return visas.filter((visa) => {
-      const matchesSearch = `${visa.name} ${visa.country} ${visa.subclass}`.toLowerCase().includes(search.toLowerCase())
-      const matchesCountry = countryFilter === 'All Countries' || visa.country === countryFilter
-      const matchesCategory = categoryFilter === 'All Categories' || visa.category === categoryFilter
-      const matchesStatus = statusFilter === 'All Statuses' || visa.status === statusFilter
-      return matchesSearch && matchesCountry && matchesCategory && matchesStatus
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    apiRequest('/api/countries/admin/all', { signal: controller.signal })
+      .then((body) => {
+        setCountries(Array.isArray(body?.countries) ? body.countries : [])
+        setCountriesLoading(false)
+      })
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setCountryError(requestError.message)
+          setCountriesLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const params = queryString({
+      page,
+      pageSize,
+      q: debouncedSearch,
+      countryId: countryFilter,
+      category: categoryFilter.trim(),
+      status: statusFilter,
+      sortBy,
     })
-  }, [visas, search, countryFilter, categoryFilter, statusFilter])
+    apiRequest('/api/admin/visas?' + params, { signal: controller.signal })
+      .then((body) => {
+        setVisas(Array.isArray(body?.visas) ? body.visas : [])
+        setPagination(body?.pagination || { total: 0, totalPages: 0 })
+        setError('')
+        setLoading(false)
+      })
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setError(requestError.message)
+          setLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [page, debouncedSearch, countryFilter, categoryFilter, statusFilter, sortBy, refreshKey])
 
-  const pageSize = 15
-  const totalPages = Math.max(1, Math.ceil(filteredVisas.length / pageSize))
-  const visibleVisas = filteredVisas.slice((page - 1) * pageSize, page * pageSize)
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all(['ALL', 'DRAFT', 'PUBLISHED', 'ARCHIVED'].map((status) => {
+      const params = queryString({ page: 1, pageSize: 1, status })
+      return apiRequest('/api/admin/visas?' + params, { signal: controller.signal })
+    }))
+      .then((responses) => {
+        setMetrics({
+          total: responses[0]?.pagination?.total ?? 0,
+          drafts: responses[1]?.pagination?.total ?? 0,
+          published: responses[2]?.pagination?.total ?? 0,
+          archived: responses[3]?.pagination?.total ?? 0,
+        })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setMetrics(null)
+      })
+    return () => controller.abort()
+  }, [refreshKey])
+
+  function changeFilter(setter, value) {
+    setter(value)
+    setPage(1)
+    setLoading(true)
+  }
+
+  function resetFilters() {
+    setSearch('')
+    setCountryFilter('')
+    setCategoryFilter('')
+    setStatusFilter('UNARCHIVED')
+    setSortBy('recent')
+    setPage(1)
+    setLoading(true)
+  }
+
+  function openAdd() {
+    if (countriesLoading || countryError) return
+    setSelectedVisa(emptyForm())
+    setShowAddForm(true)
+    setNotice(null)
+  }
+
+  async function openEdit(visa) {
+    setOpening(true)
+    setNotice(null)
+    try {
+      const body = await apiRequest('/api/admin/visas/' + encodeURIComponent(visa.id))
+      setSelectedVisa(toForm(body?.visa))
+      setShowAddForm(false)
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError.message })
+    } finally {
+      setOpening(false)
+    }
+  }
+
+  function closeEditor() {
+    if (saving) return
+    setSelectedVisa(null)
+    setShowAddForm(false)
+  }
 
   function updateSelected(field, value) {
     setSelectedVisa((current) => ({ ...current, [field]: value }))
   }
 
-  function saveVisa() {
-    if (!selectedVisa?.name.trim() || !selectedVisa?.country) {
-      setSavedMessage('Please complete the visa name and country.')
+  function updateChild(kind, index, field, value) {
+    const key = kind === 'step' ? 'steps' : 'requirements'
+    setSelectedVisa((current) => ({
+      ...current,
+      [key]: current[key].map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item,
+      ),
+    }))
+  }
+
+  function moveChild(kind, index, offset) {
+    const key = kind === 'step' ? 'steps' : 'requirements'
+    setSelectedVisa((current) => ({ ...current, [key]: reorder(current[key], index, offset) }))
+  }
+
+  function removeChild(kind, index) {
+    const key = kind === 'step' ? 'steps' : 'requirements'
+    setSelectedVisa((current) => ({
+      ...current,
+      [key]: current[key].filter((_, itemIndex) => itemIndex !== index),
+    }))
+  }
+
+  function buildPayload() {
+    const name = selectedVisa.name.trim()
+    if (!name || !selectedVisa.countryId || !selectedVisa.category.trim()) {
+      return { error: 'Visa name, active country and category are required.' }
+    }
+    let feeAmount = null
+    if (selectedVisa.feeAmount !== '') {
+      feeAmount = Number(selectedVisa.feeAmount)
+      if (!Number.isFinite(feeAmount) || feeAmount < 0) {
+        return { error: 'Enter a valid non-negative visa fee.' }
+      }
+    }
+    const currency = selectedVisa.feeCurrency.trim().toUpperCase()
+    if ((feeAmount !== null) !== Boolean(currency)) {
+      return { error: 'Enter both the visa fee and its currency, or leave both blank.' }
+    }
+    if (currency && !/^[A-Z]{3}$/.test(currency)) {
+      return { error: 'Enter a three-letter fee currency code.' }
+    }
+    const processingMin = selectedVisa.processingMin === '' ? null : Number(selectedVisa.processingMin)
+    const processingMax = selectedVisa.processingMax === '' ? null : Number(selectedVisa.processingMax)
+    for (const value of [processingMin, processingMax]) {
+      if (value !== null && (!Number.isInteger(value) || value < 1 || value > 100000)) {
+        return { error: 'Processing time values must be positive whole numbers.' }
+      }
+    }
+    if (processingMin !== null && processingMax !== null && processingMin > processingMax) {
+      return { error: 'Minimum processing time cannot exceed the maximum.' }
+    }
+    const hasProcessing = processingMin !== null || processingMax !== null
+    if (hasProcessing && !selectedVisa.processingUnit) {
+      return { error: 'Select a processing time unit.' }
+    }
+    const requirements = selectedVisa.requirements.map((item, index) => ({
+      kind: item.kind,
+      title: item.title.trim(),
+      details: item.details.trim() || null,
+      isRequired: Boolean(item.isRequired),
+      sortOrder: index,
+    }))
+    if (requirements.some((item) => !item.title)) {
+      return { error: 'Each requirement or document needs a title, or remove the empty row.' }
+    }
+    const steps = selectedVisa.steps.map((item, index) => ({
+      title: item.title.trim(),
+      description: item.description.trim(),
+      sortOrder: index,
+    }))
+    if (steps.some((item) => !item.title || !item.description)) {
+      return { error: 'Each application step needs a title and description, or remove the empty row.' }
+    }
+    const payload = {
+      name,
+      slug: selectedVisa.slug || slugify(name),
+      countryId: selectedVisa.countryId,
+      category: selectedVisa.category.trim(),
+      summary: selectedVisa.summary.trim() || null,
+      feeAmount,
+      feeCurrency: feeAmount === null ? null : currency,
+      processingMin,
+      processingMax,
+      processingUnit: hasProcessing ? selectedVisa.processingUnit : null,
+      workRights: selectedVisa.workRights.trim() || null,
+      postStudyWork: selectedVisa.postStudyWork.trim() || null,
+      requirements,
+      steps,
+    }
+    if (selectedVisa.id) payload.status = selectedVisa.status
+    return { payload }
+  }
+
+  async function saveVisa(event) {
+    event.preventDefault()
+    if (!selectedVisa || saving) return
+    const { payload, error: validationError } = buildPayload()
+    if (validationError) {
+      setNotice({ type: 'error', text: validationError })
       return
     }
-
-    setVisas((current) => {
-      const exists = current.some((visa) => visa.id === selectedVisa.id)
-      return exists
-        ? current.map((visa) => visa.id === selectedVisa.id ? selectedVisa : visa)
-        : [{ ...selectedVisa, id: Date.now(), flag: '🌐', currency: selectedVisa.currency || 'USD', status: selectedVisa.status || 'Active' }, ...current]
-    })
-    setSavedMessage('Visa details saved successfully.')
-    setSelectedVisa(null)
-    setShowAddForm(false)
+    setSaving(true)
+    setNotice(null)
+    try {
+      const isCreate = !selectedVisa.id
+      await apiRequest(
+        isCreate
+          ? '/api/admin/visas'
+          : '/api/admin/visas/' + encodeURIComponent(selectedVisa.id),
+        {
+          method: isCreate ? 'POST' : 'PATCH',
+          body: JSON.stringify(payload),
+        },
+      )
+      setSelectedVisa(null)
+      setShowAddForm(false)
+      setNotice({
+        type: 'success',
+        text: isCreate ? 'Visa record created as a draft.' : 'Visa changes saved successfully.',
+      })
+      setLoading(true)
+      setRefreshKey((current) => current + 1)
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError.message })
+    } finally {
+      setSaving(false)
+    }
   }
 
-  function exportData() {
-    const header = ['Visa Name', 'Country', 'Category', 'Fee', 'Currency', 'Processing Min (weeks)', 'Processing Max (weeks)', 'Approval Rate', 'Status']
-    const rows = filteredVisas.map((v) => [v.name, v.country, v.category, v.fee, v.currency, v.min, v.max, v.approval, v.status])
-    const csv = [header, ...rows].map((row) => row.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(',')).join('\n')
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = 'visa-management.csv'
-    anchor.click()
-    URL.revokeObjectURL(url)
+  async function archiveVisa(visa) {
+    const confirmed = window.confirm(
+      'Archive “' + visa.name + '”? It will be hidden from public visa listings.',
+    )
+    if (!confirmed) return
+    setNotice(null)
+    try {
+      await apiRequest('/api/admin/visas/' + encodeURIComponent(visa.id), { method: 'DELETE' })
+      setNotice({ type: 'success', text: 'Visa record archived successfully.' })
+      setLoading(true)
+      setRefreshKey((current) => current + 1)
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError.message })
+    }
   }
+
+  async function exportData() {
+    try {
+      let currentPage = 1
+      let totalPages = 1
+      const allVisas = []
+      while (currentPage <= totalPages) {
+        const params = queryString({
+          page: currentPage,
+          pageSize: 100,
+          q: debouncedSearch,
+          countryId: countryFilter,
+          category: categoryFilter.trim(),
+          status: statusFilter,
+          sortBy,
+        })
+        const body = await apiRequest('/api/admin/visas?' + params)
+        allVisas.push(...(Array.isArray(body?.visas) ? body.visas : []))
+        totalPages = body?.pagination?.totalPages || 1
+        currentPage += 1
+      }
+      const rows = [
+        ['Visa Name', 'Country', 'Category', 'Fee Amount', 'Fee Currency', 'Processing Minimum', 'Processing Maximum', 'Processing Unit', 'Work Rights', 'Post-Study Work', 'Status', 'Requirements', 'Documents', 'Application Steps'],
+        ...allVisas.map((visa) => [
+          visa.name,
+          visa.country?.name || '',
+          visa.category,
+          visa.feeAmount ?? '',
+          visa.feeCurrency || '',
+          visa.processingMin ?? '',
+          visa.processingMax ?? '',
+          visa.processingUnit || '',
+          visa.workRights || '',
+          visa.postStudyWork || '',
+          visa.status,
+          (visa.requirements || []).filter((item) => item.kind === 'REQUIREMENT').map((item) => item.title).join('; '),
+          (visa.requirements || []).filter((item) => item.kind === 'DOCUMENT').map((item) => item.title).join('; '),
+          (visa.steps || []).map((item) => item.title).join('; '),
+        ]),
+      ]
+      const csv = rows
+        .map((row) => row.map((value) => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(','))
+        .join('\n')
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = 'visa-management.csv'
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError.message })
+    }
+  }
+
+  const totalPages = Math.max(1, pagination.totalPages || 0)
+  const rangeStart = pagination.total ? (page - 1) * pageSize + 1 : 0
+  const rangeEnd = Math.min(page * pageSize, pagination.total || 0)
+  const activeCountries = countries.filter((country) => country.status === 'ACTIVE')
+  const selectedCountry = countries.find((country) => country.id === selectedVisa?.countryId)
 
   return (
     <div className="min-h-full text-slate-900">
@@ -118,9 +508,11 @@ export default function Visas() {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-bold tracking-tight">Visa Management</h1>
-                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-[#087653]">{visas.length} active registries</span>
+                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-[#087653]">
+                  {metrics ? metrics.total.toLocaleString() + ' visa records' : 'Visa records'}
+                </span>
               </div>
-              <p className="mt-1 text-sm text-slate-600">Manage visa types, statutory requirements, consular fees, and processing benchmarks globally.</p>
+              <p className="mt-1 text-sm text-slate-600">Manage visa categories, official requirements, fees and application steps.</p>
             </div>
           </div>
         </div>
@@ -128,49 +520,72 @@ export default function Visas() {
           <button onClick={exportData} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold hover:bg-slate-50">
             <Download size={16} /> Export Data
           </button>
-          <button onClick={() => { setSelectedVisa({ id: null, name: '', subclass: '', country: 'Australia', flag: '🌐', category: 'Student', fee: 0, currency: 'AUD', min: 2, max: 6, approval: 80, sync: 'Not synced', status: 'Active', rights: '', postStudy: '' }); setShowAddForm(true); setSavedMessage('') }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#087653] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#065d40]">
+          <button onClick={openAdd} disabled={countriesLoading || Boolean(countryError)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#087653] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#065d40] disabled:opacity-50">
             <Plus size={17} /> Add Visa Type
           </button>
         </div>
       </div>
 
       <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard icon={FileText} label="Total Visa Types" value="120" note="↗ 8 additions this quarter" />
-        <StatCard icon={AlertTriangle} label="Pending Updates" value="18" note="6 fee revisions awaiting sync" iconColor="bg-red-100 text-red-700" />
-        <StatCard icon={TrendingUp} label="Avg Approval Rate" value="88%" note="Global index" iconColor="bg-blue-100 text-blue-700" />
-        <StatCard icon={Clock} label="Avg Processing" value="4.2 wks" note="−4 days vs standard SLA" iconColor="bg-indigo-100 text-indigo-700" />
+        <StatCard icon={FileText} label="Total Visa Types" value={metrics ? metrics.total.toLocaleString() : '—'} note="All statuses" />
+        <StatCard icon={AlertTriangle} label="Draft Visa Types" value={metrics ? metrics.drafts.toLocaleString() : '—'} note="Needs review" iconColor="bg-amber-100 text-amber-800" />
+        <StatCard icon={TrendingUp} label="Published Visa Types" value={metrics ? metrics.published.toLocaleString() : '—'} note="Publicly eligible" iconColor="bg-blue-100 text-blue-700" />
+        <StatCard icon={Archive} label="Archived Visa Types" value={metrics ? metrics.archived.toLocaleString() : '—'} note="Hidden from public" iconColor="bg-slate-100 text-slate-700" />
       </div>
 
-      {savedMessage && (
-        <div className="mb-4 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-[#075b3b]" role="status">
-          {savedMessage}
-          <button onClick={() => setSavedMessage('')} aria-label="Dismiss message"><X size={16} /></button>
+      {notice && (
+        <div className={'mb-4 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ' + (notice.type === 'success' ? 'border-emerald-200 bg-emerald-50 text-[#075b3b]' : 'border-red-200 bg-red-50 text-red-800')} role="status">
+          <span>{notice.text}</span>
+          <button onClick={() => setNotice(null)} aria-label="Dismiss message"><X size={16} /></button>
         </div>
       )}
 
-      <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_auto_auto_auto]">
+      <div className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1fr)_auto_minmax(150px,auto)_auto_auto_auto]">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
-          <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder="Search visa type or country..." className={`${inputClass} pl-10`} />
+          <input
+            value={search}
+            onChange={(event) => { setSearch(event.target.value); setPage(1); setLoading(true) }}
+            placeholder="Search visa name, category or summary..."
+            className={inputClass + ' pl-10'}
+          />
         </div>
-        <select value={countryFilter} onChange={(e) => { setCountryFilter(e.target.value); setPage(1) }} className={inputClass}>
-          <option>All Countries</option>
-          {[...new Set(visas.map((v) => v.country))].sort().map((country) => <option key={country}>{country}</option>)}
+        <select value={countryFilter} onChange={(event) => changeFilter(setCountryFilter, event.target.value)} className={inputClass} aria-label="Filter by country">
+          <option value="">All Countries</option>
+          {countries.map((country) => <option key={country.id} value={country.id}>{country.name}{country.status === 'INACTIVE' ? ' (inactive)' : ''}</option>)}
         </select>
-        <select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1) }} className={inputClass}>
-          <option>All Categories</option>
-          {['Student', 'Work', 'Visit', 'Business'].map((category) => <option key={category}>{category}</option>)}
+        <input
+          value={categoryFilter}
+          onChange={(event) => changeFilter(setCategoryFilter, event.target.value)}
+          placeholder="Visa category"
+          aria-label="Filter by visa category"
+          className={inputClass}
+        />
+        <select value={statusFilter} onChange={(event) => changeFilter(setStatusFilter, event.target.value)} className={inputClass} aria-label="Filter by status">
+          <option value="UNARCHIVED">Unarchived</option>
+          <option value="DRAFT">DRAFT</option>
+          <option value="PUBLISHED">PUBLISHED</option>
+          <option value="ARCHIVED">ARCHIVED</option>
+          <option value="ALL">All Statuses</option>
         </select>
-        <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }} className={inputClass}>
-          <option>All Statuses</option>
-          <option>Active</option>
-          <option>Inactive</option>
+        <select value={sortBy} onChange={(event) => changeFilter(setSortBy, event.target.value)} className={inputClass} aria-label="Sort visa records">
+          <option value="recent">Recently Updated</option>
+          <option value="name">Name A–Z</option>
+          <option value="category">Category</option>
         </select>
+        <button onClick={resetFilters} className={inputClass + ' px-3'}>Clear Filters</button>
       </div>
+
+      {(error || countryError) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <span>{error || countryError}</span>
+          {error && <button onClick={() => { setLoading(true); setRefreshKey((current) => current + 1) }} className="font-semibold underline">Retry</button>}
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] border-collapse text-left text-xs">
+          <table className="w-full min-w-[1000px] border-collapse text-left text-xs">
             <thead className="bg-[#eef3ff] text-[10px] uppercase tracking-wider text-slate-700">
               <tr>
                 <th className="px-3 py-4 font-bold">Visa Type</th>
@@ -178,99 +593,231 @@ export default function Visas() {
                 <th className="px-3 py-4 font-bold">Category</th>
                 <th className="px-3 py-4 font-bold">Gov. Fee</th>
                 <th className="px-3 py-4 font-bold">Processing</th>
-                <th className="px-3 py-4 font-bold">Approval</th>
-                <th className="px-3 py-4 font-bold">Last Sync</th>
+                <th className="px-3 py-4 font-bold">Work Rights</th>
+                <th className="px-3 py-4 font-bold">Requirements / Steps</th>
                 <th className="px-3 py-4 font-bold">Status</th>
                 <th className="px-3 py-4 font-bold">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {visibleVisas.map((visa) => (
+              {loading ? (
+                <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">Loading visa records…</td></tr>
+              ) : visas.length === 0 ? (
+                <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">No visa types match your filters.</td></tr>
+              ) : visas.map((visa) => (
                 <tr key={visa.id} className="transition hover:bg-emerald-50/40">
                   <td className="px-3 py-3.5">
                     <p className="max-w-48 font-semibold text-slate-900">{visa.name}</p>
-                    <p className="mt-1 text-[10px] text-slate-500">{visa.subclass}</p>
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      {(visa.requirements || []).filter((item) => item.kind === 'REQUIREMENT').length} requirements · {(visa.requirements || []).filter((item) => item.kind === 'DOCUMENT').length} documents · {(visa.steps || []).length} steps
+                    </p>
                   </td>
-                  <td className="px-3 py-3.5"><span className="mr-1.5">{visa.flag}</span>{visa.country}</td>
-                  <td className="px-3 py-3.5"><span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${visa.category === 'Student' ? 'bg-emerald-100 text-emerald-800' : visa.category === 'Work' ? 'bg-blue-100 text-blue-800' : visa.category === 'Business' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700'}`}>{visa.category}</span></td>
-                  <td className="px-3 py-3.5 font-medium">{visa.currency} {visa.fee}</td>
-                  <td className="px-3 py-3.5">{visa.min === visa.max ? `${visa.min} wks` : `${visa.min}–${visa.max} wks`}</td>
                   <td className="px-3 py-3.5">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold">{visa.approval}%</span>
-                      <div className="h-1.5 w-10 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-[#087653]" style={{ width: `${visa.approval}%` }} /></div>
+                    {visa.country?.flag && <span className="mr-1.5">{visa.country.flag}</span>}
+                    {visa.country?.name || '—'}
+                    {visa.country?.status === 'INACTIVE' && <span className="mt-1 block text-[10px] text-amber-700">Inactive country</span>}
+                  </td>
+                  <td className="px-3 py-3.5">
+                    <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-700">{visa.category}</span>
+                  </td>
+                  <td className="px-3 py-3.5 font-medium">{formatFee(visa)}</td>
+                  <td className="px-3 py-3.5">{formatProcessing(visa)}</td>
+                  <td className="max-w-[190px] px-3 py-3.5 text-slate-600">{visa.workRights || '—'}</td>
+                  <td className="px-3 py-3.5 text-slate-600">
+                    {(visa.requirements || []).length} items · {(visa.steps || []).length} steps
+                  </td>
+                  <td className="px-3 py-3.5">
+                    <span className={'rounded-full px-2 py-1 text-[10px] font-semibold ' + (visa.status === 'PUBLISHED' ? 'bg-emerald-100 text-emerald-800' : visa.status === 'ARCHIVED' ? 'bg-slate-200 text-slate-700' : 'bg-amber-100 text-amber-800')}>
+                      {visa.status}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-3.5">
+                    <div className="flex items-center gap-1">
+                      <button disabled={opening} onClick={() => openEdit(visa)} className="rounded-lg p-2 text-[#087653] hover:bg-emerald-50 disabled:opacity-40" aria-label={'Edit ' + visa.name}>
+                        <Pencil size={15} />
+                      </button>
+                      {visa.status !== 'ARCHIVED' && (
+                        <button onClick={() => archiveVisa(visa)} className="rounded-lg px-2 py-1 text-[10px] font-semibold text-red-700 hover:bg-red-50">
+                          Archive
+                        </button>
+                      )}
                     </div>
                   </td>
-                  <td className="px-3 py-3.5 text-slate-500">{visa.sync}</td>
-                  <td className="px-3 py-3.5"><span className="rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-semibold text-emerald-800">● {visa.status}</span></td>
-                  <td className="px-3 py-3.5"><button onClick={() => { setSelectedVisa({ ...visa }); setShowAddForm(false); setSavedMessage('') }} className="rounded-lg p-2 text-[#087653] hover:bg-emerald-50" aria-label={`Edit ${visa.name}`}><Pencil size={15} /></button></td>
                 </tr>
               ))}
-              {visibleVisas.length === 0 && <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">No visa types match your filters.</td></tr>}
             </tbody>
           </table>
         </div>
         <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-          <span>Showing {filteredVisas.length ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, filteredVisas.length)} of {filteredVisas.length} visa types</span>
+          <span>Showing {rangeStart}–{rangeEnd} of {pagination.total.toLocaleString()} visa types</span>
           <div className="flex items-center gap-2">
-            <button disabled={page === 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40"><ChevronLeft size={14} /></button>
-            <span className="rounded-lg bg-[#075b3b] px-3 py-2 font-semibold text-white">{page}</span>
-            <button disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40"><ChevronRight size={14} /></button>
+            <button disabled={page <= 1 || loading} onClick={() => { setPage((current) => current - 1); setLoading(true) }} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40" aria-label="Previous page"><ChevronLeft size={14} /></button>
+            <span className="rounded-lg bg-[#075b3b] px-3 py-2 font-semibold text-white">{page} / {totalPages}</span>
+            <button disabled={page >= totalPages || loading} onClick={() => { setPage((current) => current + 1); setLoading(true) }} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40" aria-label="Next page"><ChevronRight size={14} /></button>
           </div>
         </div>
       </div>
 
       {selectedVisa && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30" onMouseDown={(e) => { if (e.target === e.currentTarget) { setSelectedVisa(null); setShowAddForm(false) } }}>
-          <aside className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-2xl">
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <button type="button" aria-label="Close visa editor" onClick={closeEditor} className="absolute inset-0 bg-slate-950/30" />
+          <aside className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-[#f3f6ff] px-5 py-4">
               <div>
                 <h2 className="font-bold text-slate-900">{showAddForm ? 'Add Visa Type' : 'Edit Visa Type'}</h2>
-                <p className="mt-1 text-xs text-slate-500">{selectedVisa.category} Visa · {selectedVisa.country}</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {showAddForm ? 'New records are saved as drafts.' : 'Update verified visa information.'}
+                </p>
               </div>
-              <button onClick={() => { setSelectedVisa(null); setShowAddForm(false) }} aria-label="Close panel" className="rounded-lg p-2 hover:bg-white"><X size={18} /></button>
+              <button onClick={closeEditor} aria-label="Close panel" className="rounded-lg p-2 hover:bg-white"><X size={18} /></button>
             </div>
 
-            <div className="flex-1 space-y-4 p-5">
-              <div>
-                <label className={labelClass}>Visa Name & Subclass</label>
-                <input className={inputClass} value={selectedVisa.name} onChange={(e) => updateSelected('name', e.target.value)} placeholder="Visa name" />
-                <input className={`${inputClass} mt-2`} value={selectedVisa.subclass} onChange={(e) => updateSelected('subclass', e.target.value)} placeholder="Subclass" />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div><label className={labelClass}>Country</label><select className={inputClass} value={selectedVisa.country} onChange={(e) => updateSelected('country', e.target.value)}>{['Australia', 'Canada', 'United Kingdom', 'Germany', 'New Zealand', 'Ireland', 'Singapore', 'UAE'].map((c) => <option key={c}>{c}</option>)}</select></div>
-                <div><label className={labelClass}>Category</label><select className={inputClass} value={selectedVisa.category} onChange={(e) => updateSelected('category', e.target.value)}>{['Student', 'Work', 'Visit', 'Business'].map((c) => <option key={c}>{c}</option>)}</select></div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div><label className={labelClass}>Application Fee</label><input type="number" min="0" className={inputClass} value={selectedVisa.fee} onChange={(e) => updateSelected('fee', Number(e.target.value))} /></div>
-                <div><label className={labelClass}>Currency</label><select className={inputClass} value={selectedVisa.currency} onChange={(e) => updateSelected('currency', e.target.value)}>{['AUD', 'CAD', 'GBP', 'EUR', 'NZD', 'SGD', 'AED', 'USD'].map((c) => <option key={c}>{c}</option>)}</select></div>
-              </div>
-
-              <div>
-                <label className={labelClass}>Processing SLA Window (weeks)</label>
+            <form onSubmit={saveVisa} className="flex min-h-0 flex-1 flex-col">
+              <div className="flex-1 space-y-5 overflow-y-auto p-5">
+                <div>
+                  <label className={labelClass}>Visa Name *</label>
+                  <input required maxLength={200} className={inputClass} value={selectedVisa.name} onChange={(event) => updateSelected('name', event.target.value)} />
+                </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <input aria-label="Minimum processing weeks" type="number" min="1" className={inputClass} value={selectedVisa.min} onChange={(e) => updateSelected('min', Number(e.target.value))} />
-                  <input aria-label="Maximum processing weeks" type="number" min={selectedVisa.min} className={inputClass} value={selectedVisa.max} onChange={(e) => updateSelected('max', Number(e.target.value))} />
+                  <div>
+                    <label className={labelClass}>Country *</label>
+                    <select required className={inputClass} value={selectedVisa.countryId} onChange={(event) => updateSelected('countryId', event.target.value)}>
+                      <option value="">Select an active country</option>
+                      {activeCountries.map((country) => <option key={country.id} value={country.id}>{country.name}</option>)}
+                      {selectedCountry?.status !== 'ACTIVE' && selectedCountry && (
+                        <option value={selectedCountry.id} disabled>{selectedCountry.name} (inactive)</option>
+                      )}
+                    </select>
+                    {countriesLoading && <span className="mt-1 block text-[10px] text-slate-500">Loading active countries…</span>}
+                    {!countriesLoading && activeCountries.length === 0 && <span className="mt-1 block text-[10px] text-red-700">No active countries are available.</span>}
+                  </div>
+                  <div>
+                    <label className={labelClass}>Visa Category *</label>
+                    <input required maxLength={60} className={inputClass} value={selectedVisa.category} onChange={(event) => updateSelected('category', event.target.value)} placeholder="Use the official category name" />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelClass}>Summary</label>
+                  <textarea rows={3} maxLength={20000} className={inputClass} value={selectedVisa.summary} onChange={(event) => updateSelected('summary', event.target.value)} />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelClass}>Application Fee</label>
+                    <input type="number" min="0" step="0.01" className={inputClass} value={selectedVisa.feeAmount} onChange={(event) => updateSelected('feeAmount', event.target.value)} />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Fee Currency</label>
+                    <input maxLength={3} className={inputClass} value={selectedVisa.feeCurrency} onChange={(event) => updateSelected('feeCurrency', event.target.value.toUpperCase())} placeholder="e.g. AUD" />
+                  </div>
+                </div>
+                <div>
+                  <label className={labelClass}>Processing Time</label>
+                  <div className="grid grid-cols-3 gap-2">
+                    <input aria-label="Minimum processing time" type="number" min="1" step="1" className={inputClass} value={selectedVisa.processingMin} onChange={(event) => updateSelected('processingMin', event.target.value)} placeholder="Minimum" />
+                    <input aria-label="Maximum processing time" type="number" min="1" step="1" className={inputClass} value={selectedVisa.processingMax} onChange={(event) => updateSelected('processingMax', event.target.value)} placeholder="Maximum" />
+                    <select aria-label="Processing time unit" className={inputClass} value={selectedVisa.processingUnit} onChange={(event) => updateSelected('processingUnit', event.target.value)}>
+                      <option value="">Unit</option>
+                      <option value="DAY">Days</option>
+                      <option value="WEEK">Weeks</option>
+                      <option value="MONTH">Months</option>
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className={labelClass}>Work Rights</label>
+                  <textarea rows={3} maxLength={10000} className={inputClass} value={selectedVisa.workRights} onChange={(event) => updateSelected('workRights', event.target.value)} />
+                </div>
+                <div>
+                  <label className={labelClass}>Post-Study Work Information</label>
+                  <textarea rows={3} maxLength={10000} className={inputClass} value={selectedVisa.postStudyWork} onChange={(event) => updateSelected('postStudyWork', event.target.value)} />
+                </div>
+
+                <section className="space-y-3 rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-800">Requirements & Documents</h3>
+                      <p className="mt-1 text-[10px] text-slate-500">Use verified source wording. Reordering is saved with the visa record.</p>
+                    </div>
+                    <button type="button" onClick={() => updateSelected('requirements', [...selectedVisa.requirements, { kind: 'REQUIREMENT', title: '', details: '', isRequired: true }])} className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-[#087653]">
+                      Add Item
+                    </button>
+                  </div>
+                  {selectedVisa.requirements.length === 0 && <p className="text-xs text-slate-500">No requirements or documents added.</p>}
+                  {selectedVisa.requirements.map((item, index) => (
+                    <div key={index} className="space-y-2 rounded-lg bg-slate-50 p-3">
+                      <div className="grid grid-cols-[1fr_auto] gap-2">
+                        <select aria-label={'Requirement type ' + (index + 1)} className={inputClass} value={item.kind} onChange={(event) => updateChild('requirement', index, 'kind', event.target.value)}>
+                          <option value="REQUIREMENT">Requirement</option>
+                          <option value="DOCUMENT">Document</option>
+                        </select>
+                        <div className="flex gap-1">
+                          <button type="button" disabled={index === 0} onClick={() => moveChild('requirement', index, -1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move item up">↑</button>
+                          <button type="button" disabled={index === selectedVisa.requirements.length - 1} onClick={() => moveChild('requirement', index, 1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move item down">↓</button>
+                          <button type="button" onClick={() => removeChild('requirement', index)} className="rounded-md px-2 text-red-700" aria-label="Delete item"><X size={15} /></button>
+                        </div>
+                      </div>
+                      <input maxLength={200} className={inputClass} value={item.title} onChange={(event) => updateChild('requirement', index, 'title', event.target.value)} placeholder={item.kind === 'DOCUMENT' ? 'Document name' : 'Requirement title'} />
+                      <textarea rows={2} maxLength={10000} className={inputClass} value={item.details} onChange={(event) => updateChild('requirement', index, 'details', event.target.value)} placeholder="Details (optional)" />
+                      <label className="flex items-center gap-2 text-xs text-slate-600">
+                        <input type="checkbox" checked={item.isRequired} onChange={(event) => updateChild('requirement', index, 'isRequired', event.target.checked)} className="accent-[#087653]" />
+                        Required
+                      </label>
+                    </div>
+                  ))}
+                </section>
+
+                <section className="space-y-3 rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-800">Application Steps</h3>
+                      <p className="mt-1 text-[10px] text-slate-500">Add only verified steps in the order applicants should follow.</p>
+                    </div>
+                    <button type="button" onClick={() => updateSelected('steps', [...selectedVisa.steps, { title: '', description: '' }])} className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-[#087653]">
+                      Add Step
+                    </button>
+                  </div>
+                  {selectedVisa.steps.length === 0 && <p className="text-xs text-slate-500">No application steps added.</p>}
+                  {selectedVisa.steps.map((step, index) => (
+                    <div key={index} className="space-y-2 rounded-lg bg-slate-50 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-slate-600">Step {index + 1}</span>
+                        <div className="flex gap-1">
+                          <button type="button" disabled={index === 0} onClick={() => moveChild('step', index, -1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move step up">↑</button>
+                          <button type="button" disabled={index === selectedVisa.steps.length - 1} onClick={() => moveChild('step', index, 1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move step down">↓</button>
+                          <button type="button" onClick={() => removeChild('step', index)} className="rounded-md px-2 text-red-700" aria-label="Delete step"><X size={15} /></button>
+                        </div>
+                      </div>
+                      <input maxLength={200} className={inputClass} value={step.title} onChange={(event) => updateChild('step', index, 'title', event.target.value)} placeholder="Step title" />
+                      <textarea rows={3} maxLength={10000} className={inputClass} value={step.description} onChange={(event) => updateChild('step', index, 'description', event.target.value)} placeholder="Verified step description" />
+                    </div>
+                  ))}
+                </section>
+
+                {selectedVisa.id && (
+                  <div>
+                    <label className={labelClass}>Status</label>
+                    <select className={inputClass} value={selectedVisa.status} disabled={selectedVisa.status === 'ARCHIVED'} onChange={(event) => updateSelected('status', event.target.value)}>
+                      <option value="DRAFT">DRAFT</option>
+                      <option value="PUBLISHED">PUBLISHED</option>
+                    </select>
+                  </div>
+                )}
+                <div className="rounded-xl bg-blue-50 p-3 text-xs leading-5 text-blue-900">
+                  Confirm fees, processing times, work rights and statutory requirements with an official immigration source before publishing.
                 </div>
               </div>
 
-              <div><label className={labelClass}>Benchmark Approval Rate (%)</label><input type="number" min="0" max="100" className={inputClass} value={selectedVisa.approval} onChange={(e) => updateSelected('approval', Math.min(100, Math.max(0, Number(e.target.value))))} /></div>
-              <div><label className={labelClass}>Work Rights</label><input className={inputClass} value={selectedVisa.rights || ''} onChange={(e) => updateSelected('rights', e.target.value)} /></div>
-              <div><label className={labelClass}>Post-Study Work</label><input className={inputClass} value={selectedVisa.postStudy || ''} onChange={(e) => updateSelected('postStudy', e.target.value)} /></div>
-
-              <div><label className={labelClass}>Status</label><select className={inputClass} value={selectedVisa.status} onChange={(e) => updateSelected('status', e.target.value)}><option>Active</option><option>Inactive</option></select></div>
-
-              <div className="rounded-xl bg-blue-50 p-3 text-xs leading-5 text-blue-900">
-                Verify visa fees, work rights, processing times, and statutory requirements with the relevant official immigration website before publishing changes.
+              <div className="sticky bottom-0 flex gap-2 border-t border-slate-100 bg-white p-4">
+                <button type="button" disabled={saving} onClick={closeEditor} className="flex-1 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                  Discard
+                </button>
+                {selectedVisa.status !== 'ARCHIVED' && (
+                  <button type="submit" disabled={saving} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#075b3b] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#06482f] disabled:opacity-50">
+                    <Check size={16} />{saving ? 'Saving…' : showAddForm ? 'Create Draft' : 'Save Changes'}
+                  </button>
+                )}
               </div>
-            </div>
-
-            <div className="sticky bottom-0 flex gap-2 border-t border-slate-100 bg-white p-4">
-              <button onClick={() => { setSelectedVisa(null); setShowAddForm(false) }} className="flex-1 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Discard</button>
-              <button onClick={saveVisa} className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#075b3b] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#06482f]"><Check size={16} /> Save Changes</button>
-            </div>
+            </form>
           </aside>
         </div>
       )}

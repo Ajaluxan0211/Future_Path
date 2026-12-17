@@ -18,6 +18,7 @@ import {
   Bell,
   UserCog,
   ClipboardList,
+  Inbox,
   Settings,
   LogOut,
 } from 'lucide-react'
@@ -29,6 +30,7 @@ const NAV_ITEMS = [
   { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, end: true },
   { label: 'Agency Verification', path: '/admin/agency-verification', icon: FileCheck, badge: 12 },
   { label: 'Agencies', path: '/admin/agencies', icon: Building2 },
+  { label: 'Agency Enquiries', path: '/admin/enquiries', icon: Inbox },
   { label: 'Users', path: '/admin/users', icon: Users },
   { label: 'Scam Reports', path: '/admin/scam-reports', icon: ShieldAlert, badge: 8 },
 

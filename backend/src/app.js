@@ -12,6 +12,11 @@ import reviewRoutes from './routes/review.routes.js'
 import scamReportRoutes from "./routes/scamReport.routes.js";
 import storyRoutes from "./routes/story.routes.js";
 import countryRoutes from "./routes/country.routes.js";
+import { courseRoutes, adminCourseRoutes } from "./routes/course.routes.js";
+import { universityRoutes, adminUniversityRoutes } from "./routes/university.routes.js";
+import { visaRoutes, adminVisaRoutes } from "./routes/visa.routes.js";
+import { scholarshipRoutes, adminScholarshipRoutes } from "./routes/scholarship.routes.js";
+import { agencyEnquiryRoutes, adminAgencyEnquiryRoutes } from "./routes/agencyEnquiry.routes.js";
 
 const app = express();
 
@@ -57,6 +62,18 @@ app.use("/api/reviews", reviewRoutes);
 app.use("/api/scam-reports", scamReportRoutes);
 app.use("/api/stories", storyRoutes);
 app.use("/api/countries", countryRoutes);
+app.use("/api/courses", courseRoutes);
+app.use("/api/universities", universityRoutes);
+app.use("/api/visas", visaRoutes);
+app.use("/api/scholarships", scholarshipRoutes);
+app.use("/api/agencies", agencyEnquiryRoutes);
+
+// Catalog and enquiry administration remains protected by the existing auth middleware.
+app.use("/api/admin/courses", adminCourseRoutes);
+app.use("/api/admin/universities", adminUniversityRoutes);
+app.use("/api/admin/visas", adminVisaRoutes);
+app.use("/api/admin/scholarships", adminScholarshipRoutes);
+app.use("/api/admin/enquiries", adminAgencyEnquiryRoutes);
 
 // --------------------------------------------------
 // Database connection test
@@ -183,6 +200,7 @@ app.use("/api", (req, res) => {
 // General error handler
 // --------------------------------------------------
 app.use((error, _req, res, _next) => {
+  void _next;
   console.error("Unhandled backend error:", error);
 
   if (res.headersSent) {

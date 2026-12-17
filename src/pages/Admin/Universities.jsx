@@ -1,36 +1,68 @@
-
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  GraduationCap,
   CalendarDays,
-  Globe,
-  Trophy,
-  Search,
-  Upload,
-  Plus,
   ChevronLeft,
   ChevronRight,
-  Star,
+  Globe,
+  GraduationCap,
+  Plus,
   RotateCcw,
+  Search,
+  Star,
+  Trophy,
+  Upload,
   X,
 } from 'lucide-react'
+import API_URL from '../../config/api'
 
-const initialUniversities = [
-  { id: 1, name: 'UNSW Sydney', location: 'Sydney, NSW', country: 'Australia', flag: '🇦🇺', rank: 19, courses: 48, tuition: '$32,000 AUD', ielts: '6.5+', featured: true, status: 'Active' },
-  { id: 2, name: 'University of Toronto', location: 'Toronto, ON', country: 'Canada', flag: '🇨🇦', rank: 21, courses: 36, tuition: 'CAD 28,000', ielts: '6.5+', featured: true, status: 'Active' },
-  { id: 3, name: 'University of Melbourne', location: 'Melbourne, VIC', country: 'Australia', flag: '🇦🇺', rank: 33, courses: 52, tuition: '$34,500 AUD', ielts: '6.5+', featured: true, status: 'Active' },
-  { id: 4, name: 'University of Edinburgh', location: 'Edinburgh, Scotland', country: 'UK', flag: '🇬🇧', rank: 22, courses: 41, tuition: '£24,000 GBP', ielts: '6.5+', featured: true, status: 'Active' },
-  { id: 5, name: 'Monash University', location: 'Clayton, VIC', country: 'Australia', flag: '🇦🇺', rank: 42, courses: 38, tuition: '$31,000 AUD', ielts: '6.0+', featured: false, status: 'Active' },
-  { id: 6, name: 'McGill University', location: 'Montreal, QC', country: 'Canada', flag: '🇨🇦', rank: 46, courses: 29, tuition: 'CAD 25,000', ielts: '6.5+', featured: false, status: 'Active' },
-  { id: 7, name: 'University of Manchester', location: 'Manchester, UK', country: 'UK', flag: '🇬🇧', rank: 28, courses: 44, tuition: '£19,000 GBP', ielts: '6.0+', featured: true, status: 'Active' },
-  { id: 8, name: 'TU Munich', location: 'Munich, Bavaria', country: 'Germany', flag: '🇩🇪', rank: 37, courses: 22, tuition: '€1,500/sem', ielts: 'B2 Level', featured: false, status: 'Active' },
-  { id: 9, name: 'University of Auckland', location: 'Auckland', country: 'New Zealand', flag: '🇳🇿', rank: 68, courses: 18, tuition: 'NZD 32,000', ielts: '6.5+', featured: false, status: 'Active' },
-  { id: 10, name: 'NUS Singapore', location: 'Kent Ridge, Singapore', country: 'Singapore', flag: '🇸🇬', rank: 8, courses: 31, tuition: 'SGD 20,000', ielts: '6.5+', featured: true, status: 'Active' },
-  { id: 11, name: 'Dublin City University', location: 'Glasnevin, Dublin', country: 'Ireland', flag: '🇮🇪', rank: 251, courses: 15, tuition: '€12,000 EUR', ielts: '6.0+', featured: false, status: 'Active' },
-  { id: 12, name: 'Leiden University', location: 'South Holland', country: 'Netherlands', flag: '🇳🇱', rank: 128, courses: 19, tuition: '€10,000 EUR', ielts: '6.5+', featured: false, status: 'Draft' },
-]
+const pageSize = 12
+const inputClass =
+  'mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 text-sm outline-none focus:border-emerald-500'
 
-const countries = ['All Countries', ...new Set(initialUniversities.map((u) => u.country))]
+function safeMessage(status) {
+  if (status === 401) return 'Your session has expired. Sign in again and retry.'
+  if (status === 403) return 'Administrator access is required for this action.'
+  if (status === 404) return 'This university could not be found. Refresh the list and retry.'
+  if (status === 409) return 'A university with this name and country already exists.'
+  if (status === 400) return 'Some university details are invalid. Review the fields and retry.'
+  return 'The request could not be completed. Please try again.'
+}
+
+async function apiRequest(path, options = {}) {
+  const response = await fetch(API_URL + path, {
+    ...options,
+    credentials: 'include',
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  })
+  const body = await response.json().catch(() => null)
+  if (!response.ok) {
+    const error = new Error(safeMessage(response.status))
+    error.status = response.status
+    throw error
+  }
+  return body
+}
+
+function queryString(values) {
+  const params = new URLSearchParams()
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== '' && value !== null && value !== undefined) {
+      params.set(key, String(value))
+    }
+  })
+  return params.toString()
+}
+
+function slugify(value) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'university'
+}
 
 function StatCard({ icon: Icon, value, label, note, tone = 'green' }) {
   const tones = {
@@ -39,7 +71,6 @@ function StatCard({ icon: Icon, value, label, note, tone = 'green' }) {
     blue: 'bg-blue-100 text-blue-800',
     mint: 'bg-green-100 text-green-800',
   }
-
   return (
     <div className="min-w-0 rounded-xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5">
       <div className="flex items-start justify-between gap-2">
@@ -47,7 +78,7 @@ function StatCard({ icon: Icon, value, label, note, tone = 'green' }) {
           <p className="text-2xl font-bold tracking-tight text-emerald-950 sm:text-3xl">{value}</p>
           <p className="mt-1 text-sm font-medium text-slate-800">{label}</p>
         </div>
-        <div className={`rounded-xl p-2.5 ${tones[tone]}`}>
+        <div className={'rounded-xl p-2.5 ' + tones[tone]}>
           <Icon size={19} />
         </div>
       </div>
@@ -56,156 +87,451 @@ function StatCard({ icon: Icon, value, label, note, tone = 'green' }) {
   )
 }
 
-export default function Universities() {
-  const [universities, setUniversities] = useState(initialUniversities)
+function toForm(university = null) {
+  if (!university) {
+    return {
+      id: null,
+      slug: '',
+      name: '',
+      countryId: '',
+      ranking: '',
+      rankingSource: '',
+      rankingYear: '',
+      fieldsText: '',
+      tuitionMin: '',
+      tuitionMax: '',
+      tuitionCurrency: '',
+      ieltsOverallMin: '',
+      englishRequirement: '',
+      website: '',
+      description: '',
+      status: 'DRAFT',
+    }
+  }
+  return {
+    id: university.id,
+    slug: university.slug || '',
+    name: university.name || '',
+    countryId: university.countryId || '',
+    ranking: university.ranking == null ? '' : String(university.ranking),
+    rankingSource: university.rankingSource || '',
+    rankingYear: university.rankingYear == null ? '' : String(university.rankingYear),
+    fieldsText: (university.fieldsOfStudy || []).join(', '),
+    tuitionMin: university.tuitionMin == null ? '' : String(university.tuitionMin),
+    tuitionMax: university.tuitionMax == null ? '' : String(university.tuitionMax),
+    tuitionCurrency: university.tuitionCurrency || '',
+    ieltsOverallMin: university.ieltsOverallMin == null ? '' : String(university.ieltsOverallMin),
+    englishRequirement: university.englishRequirement || '',
+    website: university.website || '',
+    description: university.description || '',
+    status: university.status || 'DRAFT',
+  }
+}
+
+function formatTuition(university) {
+  if (university.tuitionMin == null && university.tuitionMax == null) return '—'
+  const minimum = university.tuitionMin == null ? '—' : Number(university.tuitionMin).toLocaleString()
+  const maximum = university.tuitionMax == null ? '—' : Number(university.tuitionMax).toLocaleString()
+  const range = minimum === maximum ? minimum : minimum + '–' + maximum
+  return (university.tuitionCurrency ? university.tuitionCurrency + ' ' : '') + range
+}
+
+export default function UniversitiesIntegrated() {
+  const [universities, setUniversities] = useState([])
+  const [countries, setCountries] = useState([])
   const [search, setSearch] = useState('')
-  const [country, setCountry] = useState('All Countries')
-  const [ranking, setRanking] = useState('All Rankings')
-  const [status, setStatus] = useState('All Status')
-  const [sortBy, setSortBy] = useState('QS Rank')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [countryFilter, setCountryFilter] = useState('')
+  const [fieldFilter, setFieldFilter] = useState('')
+  const [rankingFilter, setRankingFilter] = useState('')
+  const [statusFilter, setStatusFilter] = useState('UNARCHIVED')
+  const [sortBy, setSortBy] = useState('ranking')
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 0 })
+  const [metrics, setMetrics] = useState(null)
   const [selected, setSelected] = useState([])
   const [editing, setEditing] = useState(null)
-  const [showAdd, setShowAdd] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [showEditor, setShowEditor] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [countriesLoading, setCountriesLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [bulkSaving, setBulkSaving] = useState(false)
+  const [opening, setOpening] = useState(false)
+  const [error, setError] = useState('')
+  const [countryError, setCountryError] = useState('')
+  const [notice, setNotice] = useState(null)
+  const [refreshKey, setRefreshKey] = useState(0)
 
-  const filtered = useMemo(() => {
-    const result = universities.filter((u) => {
-      const matchesSearch =
-        `${u.name} ${u.location} ${u.country}`.toLowerCase().includes(search.toLowerCase())
-      const matchesCountry = country === 'All Countries' || u.country === country
-      const matchesStatus = status === 'All Status' || u.status === status
-      const matchesRanking =
-        ranking === 'All Rankings' ||
-        (ranking === 'Top 50' && u.rank <= 50) ||
-        (ranking === 'Top 100' && u.rank <= 100) ||
-        (ranking === 'Top 200' && u.rank <= 200)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
 
-      return matchesSearch && matchesCountry && matchesStatus && matchesRanking
+  useEffect(() => {
+    const controller = new AbortController()
+    apiRequest('/api/countries/admin/all', { signal: controller.signal })
+      .then((body) => {
+        setCountries(Array.isArray(body?.countries) ? body.countries : [])
+        setCountriesLoading(false)
+      })
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setCountryError(requestError.message)
+          setCountriesLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [])
+
+  const rankingRange = useMemo(() => {
+    if (rankingFilter === 'TOP50') return { minRanking: 1, maxRanking: 50 }
+    if (rankingFilter === 'TOP100') return { minRanking: 1, maxRanking: 100 }
+    if (rankingFilter === 'TOP200') return { minRanking: 1, maxRanking: 200 }
+    return {}
+  }, [rankingFilter])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const params = queryString({
+      page,
+      pageSize,
+      q: debouncedSearch,
+      countryId: countryFilter,
+      field: fieldFilter.trim(),
+      ...rankingRange,
+      status: statusFilter,
+      sortBy,
     })
+    apiRequest('/api/admin/universities?' + params, { signal: controller.signal })
+      .then((body) => {
+        setUniversities(Array.isArray(body?.universities) ? body.universities : [])
+        setPagination(body?.pagination || { total: 0, totalPages: 0 })
+        setError('')
+        setLoading(false)
+        setSelected([])
+      })
+      .catch((requestError) => {
+        if (requestError.name !== 'AbortError') {
+          setError(requestError.message)
+          setLoading(false)
+        }
+      })
+    return () => controller.abort()
+  }, [page, debouncedSearch, countryFilter, fieldFilter, rankingRange, statusFilter, sortBy, refreshKey])
 
-    return result.sort((a, b) => {
-      if (sortBy === 'Name A-Z') return a.name.localeCompare(b.name)
-      if (sortBy === 'Courses') return b.courses - a.courses
-      return a.rank - b.rank
-    })
-  }, [universities, search, country, ranking, status, sortBy])
+  useEffect(() => {
+    const controller = new AbortController()
+    const queries = [
+      { status: 'ALL' },
+      { status: 'DRAFT' },
+      { status: 'PUBLISHED' },
+      { status: 'ALL', minRanking: 1, maxRanking: 100 },
+    ]
+    Promise.all(queries.map((query) => {
+      const params = queryString({ page: 1, pageSize: 1, ...query })
+      return apiRequest('/api/admin/universities?' + params, { signal: controller.signal })
+    }))
+      .then((responses) => {
+        setMetrics({
+          total: responses[0]?.pagination?.total ?? 0,
+          drafts: responses[1]?.pagination?.total ?? 0,
+          published: responses[2]?.pagination?.total ?? 0,
+          top100: responses[3]?.pagination?.total ?? 0,
+        })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setMetrics(null)
+      })
+    return () => controller.abort()
+  }, [refreshKey])
 
-  const toggleSelected = (id) => {
+  const activeCountries = useMemo(
+    () => countries.filter((item) => item.status === 'ACTIVE'),
+    [countries],
+  )
+
+  function changeFilter(setter, value) {
+    setter(value)
+    setPage(1)
+    setLoading(true)
+  }
+
+  function resetFilters() {
+    setSearch('')
+    setCountryFilter('')
+    setFieldFilter('')
+    setRankingFilter('')
+    setStatusFilter('UNARCHIVED')
+    setSortBy('ranking')
+    setPage(1)
+    setLoading(true)
+  }
+
+  function toggleSelected(id) {
     setSelected((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
     )
   }
 
-  const toggleAll = () => {
-    setSelected(
-      selected.length === filtered.length ? [] : filtered.map((university) => university.id),
-    )
+  function toggleAll() {
+    setSelected((current) => {
+      const visibleIds = universities.map((item) => item.id)
+      return visibleIds.length > 0 && visibleIds.every((id) => current.includes(id))
+        ? current.filter((id) => !visibleIds.includes(id))
+        : [...new Set([...current, ...visibleIds])]
+    })
   }
 
-  const saveUniversity = (event) => {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const data = Object.fromEntries(form.entries())
-
-    if (editing) {
-      setUniversities((current) =>
-        current.map((u) =>
-          u.id === editing.id
-            ? {
-                ...u,
-                name: data.name.trim(),
-                country: data.country,
-                location: data.location.trim(),
-                rank: Number(data.rank) || u.rank,
-                courses: Number(data.courses) || 0,
-                tuition: data.tuition.trim(),
-                ielts: data.ielts.trim(),
-                status: data.status,
-                featured: form.get('featured') === 'on',
-              }
-            : u,
-        ),
-      )
-      setNotice('University changes saved successfully.')
-    } else {
-      const flagByCountry = {
-        Australia: '🇦🇺',
-        Canada: '🇨🇦',
-        UK: '🇬🇧',
-        Germany: '🇩🇪',
-        'New Zealand': '🇳🇿',
-        Singapore: '🇸🇬',
-        Ireland: '🇮🇪',
-        Netherlands: '🇳🇱',
-      }
-
-      setUniversities((current) => [
-        ...current,
-        {
-          id: Math.max(0, ...current.map((u) => u.id)) + 1,
-          name: data.name.trim(),
-          location: data.location.trim(),
-          country: data.country,
-          flag: flagByCountry[data.country] || '🌍',
-          rank: Number(data.rank) || 999,
-          courses: Number(data.courses) || 0,
-          tuition: data.tuition.trim(),
-          ielts: data.ielts.trim(),
-          featured: form.get('featured') === 'on',
-          status: data.status,
-        },
-      ])
-      setNotice('University added successfully.')
-    }
-
+  function closeEditor() {
+    if (saving) return
+    setShowEditor(false)
     setEditing(null)
-    setShowAdd(false)
   }
 
-  const exportCsv = () => {
-    const rows = [
-      ['University', 'Country', 'QS Rank', 'Courses', 'Tuition', 'IELTS', 'Featured', 'Status'],
-      ...filtered.map((u) => [
-        u.name,
-        u.country,
-        u.rank,
-        u.courses,
-        u.tuition,
-        u.ielts,
-        u.featured ? 'Yes' : 'No',
-        u.status,
-      ]),
+  function openAdd() {
+    if (countriesLoading || countryError) return
+    setNotice(null)
+    setEditing(toForm())
+    setShowEditor(true)
+  }
+
+  async function openEdit(university) {
+    setOpening(true)
+    setNotice(null)
+    try {
+      const body = await apiRequest('/api/admin/universities/' + encodeURIComponent(university.id))
+      setEditing(toForm(body?.university))
+      setShowEditor(true)
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError.message })
+    } finally {
+      setOpening(false)
+    }
+  }
+
+  function updateField(field, value) {
+    setEditing((current) => ({ ...current, [field]: value }))
+  }
+
+  function buildPayload() {
+    const name = editing.name.trim()
+    if (!name || !editing.countryId) {
+      return { error: 'University name and an active country are required.' }
+    }
+    const numericFields = [
+      ['ranking', 1, 1000000, true],
+      ['rankingYear', 1, 2200, true],
+      ['tuitionMin', 0, Number.MAX_SAFE_INTEGER, false],
+      ['tuitionMax', 0, Number.MAX_SAFE_INTEGER, false],
+      ['ieltsOverallMin', 0, 9, false],
     ]
-
-    const csv = rows
-      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n')
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'universities.csv'
-    link.click()
-    URL.revokeObjectURL(url)
+    const numbers = {}
+    for (const [field, min, max, integer] of numericFields) {
+      const value = editing[field]
+      if (value === '') {
+        numbers[field] = null
+        continue
+      }
+      const number = Number(value)
+      if (!Number.isFinite(number) || number < min || number > max || (integer && !Number.isInteger(number))) {
+        return { error: 'Review the ranking, tuition, and IELTS numeric fields.' }
+      }
+      numbers[field] = number
+    }
+    if (
+      numbers.tuitionMin != null &&
+      numbers.tuitionMax != null &&
+      numbers.tuitionMin > numbers.tuitionMax
+    ) {
+      return { error: 'Tuition minimum cannot exceed tuition maximum.' }
+    }
+    const hasTuition = numbers.tuitionMin != null || numbers.tuitionMax != null
+    if (hasTuition && !editing.tuitionCurrency) {
+      return { error: 'Select a currency when entering tuition values.' }
+    }
+    if (hasTuition && !/^[A-Za-z]{3}$/.test(editing.tuitionCurrency)) {
+      return { error: 'Enter a three-letter tuition currency code.' }
+    }
+    const fieldsOfStudy = [...new Set(
+      editing.fieldsText.split(',').map((item) => item.trim()).filter(Boolean),
+    )]
+    if (fieldsOfStudy.length > 100 || fieldsOfStudy.some((item) => item.length > 100)) {
+      return { error: 'Fields of study must be 100 characters each or fewer.' }
+    }
+    const payload = {
+      name,
+      slug: editing.slug || slugify(name),
+      countryId: editing.countryId,
+      ranking: numbers.ranking,
+      rankingSource: editing.rankingSource.trim() || null,
+      rankingYear: numbers.rankingYear,
+      fieldsOfStudy,
+      tuitionMin: numbers.tuitionMin,
+      tuitionMax: numbers.tuitionMax,
+      tuitionCurrency: hasTuition ? editing.tuitionCurrency.toUpperCase() : null,
+      ieltsOverallMin: numbers.ieltsOverallMin,
+      englishRequirement: editing.englishRequirement.trim() || null,
+      website: editing.website.trim() || null,
+      description: editing.description.trim() || null,
+    }
+    if (editing.id) payload.status = editing.status
+    return { payload }
   }
 
-  const resetFilters = () => {
-    setSearch('')
-    setCountry('All Countries')
-    setRanking('All Rankings')
-    setStatus('All Status')
-    setSortBy('QS Rank')
+  async function saveUniversity(event) {
+    event.preventDefault()
+    if (!editing || saving) return
+    const { payload, error: validationError } = buildPayload()
+    if (validationError) {
+      setNotice({ type: 'error', text: validationError })
+      return
+    }
+    setSaving(true)
+    setNotice(null)
+    try {
+      const isCreate = !editing.id
+      await apiRequest(
+        isCreate
+          ? '/api/admin/universities'
+          : '/api/admin/universities/' + encodeURIComponent(editing.id),
+        {
+          method: isCreate ? 'POST' : 'PATCH',
+          body: JSON.stringify(payload),
+        },
+      )
+      setShowEditor(false)
+      setEditing(null)
+      setNotice({
+        type: 'success',
+        text: isCreate ? 'University created as a draft.' : 'University changes saved successfully.',
+      })
+      setLoading(true)
+      setRefreshKey((current) => current + 1)
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError.message })
+    } finally {
+      setSaving(false)
+    }
   }
+
+  async function archiveUniversity(university) {
+    const confirmed = window.confirm(
+      'Archive “' + university.name + '”? It will be hidden from public university listings.',
+    )
+    if (!confirmed) return
+    setNotice(null)
+    try {
+      await apiRequest('/api/admin/universities/' + encodeURIComponent(university.id), {
+        method: 'DELETE',
+      })
+      setNotice({ type: 'success', text: 'University archived successfully.' })
+      setLoading(true)
+      setRefreshKey((current) => current + 1)
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError.message })
+    }
+  }
+
+  async function moveSelectedToDraft() {
+    if (bulkSaving || selected.length === 0) return
+    setBulkSaving(true)
+    setNotice(null)
+    const results = await Promise.allSettled(
+      selected.map((id) =>
+        apiRequest('/api/admin/universities/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'DRAFT' }),
+        }),
+      ),
+    )
+    const succeeded = results.filter((result) => result.status === 'fulfilled').length
+    const failed = results.length - succeeded
+    setNotice({
+      type: failed ? 'error' : 'success',
+      text: failed
+        ? succeeded + ' record(s) moved to draft; ' + failed + ' could not be updated.'
+        : succeeded + ' selected university/universities moved to draft.',
+    })
+    setBulkSaving(false)
+    setLoading(true)
+    setRefreshKey((current) => current + 1)
+  }
+
+  async function exportCsv() {
+    try {
+      let currentPage = 1
+      let totalPages = 1
+      const rows = []
+      while (currentPage <= totalPages) {
+        const params = queryString({
+          page: currentPage,
+          pageSize: 100,
+          q: debouncedSearch,
+          countryId: countryFilter,
+          field: fieldFilter.trim(),
+          ...rankingRange,
+          status: statusFilter,
+          sortBy,
+        })
+        const body = await apiRequest('/api/admin/universities?' + params)
+        rows.push(...(Array.isArray(body?.universities) ? body.universities : []))
+        totalPages = body?.pagination?.totalPages || 1
+        currentPage += 1
+      }
+      const csvRows = [
+        ['University', 'Country', 'Ranking', 'Ranking Source', 'Ranking Year', 'Fields of Study', 'Tuition Min', 'Tuition Max', 'Currency', 'IELTS Minimum', 'English Requirement', 'Website', 'Status'],
+        ...rows.map((item) => [
+          item.name,
+          item.country?.name || '',
+          item.ranking ?? '',
+          item.rankingSource || '',
+          item.rankingYear ?? '',
+          (item.fieldsOfStudy || []).join('; '),
+          item.tuitionMin ?? '',
+          item.tuitionMax ?? '',
+          item.tuitionCurrency || '',
+          item.ieltsOverallMin ?? '',
+          item.englishRequirement || '',
+          item.website || '',
+          item.status,
+        ]),
+      ]
+      const csv = csvRows
+        .map((row) =>
+          row.map((value) => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(','),
+        )
+        .join('\n')
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'universities.csv'
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (requestError) {
+      setNotice({ type: 'error', text: requestError.message })
+    }
+  }
+
+  const totalPages = Math.max(1, pagination.totalPages || 0)
+  const rangeStart = pagination.total ? (page - 1) * pageSize + 1 : 0
+  const rangeEnd = Math.min(page * pageSize, pagination.total || 0)
+  const activeCountry = countries.find((item) => item.id === editing?.countryId)
+  const isArchived = editing?.status === 'ARCHIVED'
 
   return (
     <div className="min-w-0 space-y-5">
       {notice && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          {notice}
-          <button onClick={() => setNotice('')} aria-label="Dismiss notification">
-            <X size={17} />
-          </button>
+        <div
+          role="status"
+          className={
+            'flex items-center justify-between rounded-xl border px-4 py-3 text-sm ' +
+            (notice.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-red-200 bg-red-50 text-red-800')
+          }
+        >
+          <span>{notice.text}</span>
+          <button onClick={() => setNotice(null)} aria-label="Dismiss notification"><X size={17} /></button>
         </div>
       )}
 
@@ -217,169 +543,212 @@ export default function Universities() {
           <div>
             <h1 className="text-xl font-bold text-slate-950 sm:text-2xl">University Management</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Manage all partner universities, rankings and course data globally.
+              Manage university profiles, rankings and admissions requirements.
             </p>
           </div>
         </div>
-
         <div className="flex flex-wrap gap-2">
           <button
             onClick={exportCsv}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
-            <Upload size={16} /> Import CSV
+            <Upload size={16} />Export CSV
           </button>
           <button
-            onClick={() => {
-              setEditing(null)
-              setShowAdd(true)
-            }}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#075B3A] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#06492F]"
+            onClick={openAdd}
+            disabled={countriesLoading || Boolean(countryError)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#075B3A] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#06492F] disabled:opacity-50"
           >
-            <Plus size={17} /> Add University
+            <Plus size={17} />Add University
           </button>
         </div>
       </header>
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={GraduationCap} value="3,800+" label="Total Universities" note="↗ +14.2% vs previous year" />
-        <StatCard icon={CalendarDays} value="24" label="Added This Month" note="6 pending verification" tone="red" />
-        <StatCard icon={Globe} value="48" label="Countries Covered" note="3 new regions opened Q4" tone="blue" />
-        <StatCard icon={Trophy} value="QS #8" label="Best Ranked (NUS)" note="82 Top 100 institutions" tone="mint" />
+        <StatCard icon={GraduationCap} value={metrics ? metrics.total.toLocaleString() : '—'} label="Total Universities" note="All statuses" />
+        <StatCard icon={CalendarDays} value={metrics ? metrics.drafts.toLocaleString() : '—'} label="Draft Universities" note="Needs review" tone="red" />
+        <StatCard icon={Globe} value={metrics ? metrics.published.toLocaleString() : '—'} label="Published Universities" note="Publicly eligible" tone="blue" />
+        <StatCard icon={Trophy} value={metrics ? metrics.top100.toLocaleString() : '—'} label="Ranked in Top 100" note="Based on stored rank" tone="mint" />
       </section>
 
       <section className="rounded-xl border border-slate-100 bg-white p-3 shadow-sm">
-        <div className="flex flex-col gap-2 lg:flex-row">
+        <div className="flex flex-col gap-2 lg:flex-row lg:flex-wrap">
           <div className="relative min-w-0 flex-1">
             <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search university name or city..."
+              onChange={(event) => {
+                setSearch(event.target.value)
+                setPage(1)
+                setLoading(true)
+              }}
+              placeholder="Search name, ranking source, website or details..."
               className="w-full rounded-lg border border-transparent bg-[#EEF3FF] py-2.5 pl-10 pr-3 text-sm outline-none focus:border-emerald-300"
             />
           </div>
-
-          <select value={country} onChange={(e) => setCountry(e.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none">
-            {countries.map((item) => <option key={item}>{item}</option>)}
+          <select value={countryFilter} onChange={(event) => changeFilter(setCountryFilter, event.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none" aria-label="Filter by country">
+            <option value="">All Countries</option>
+            {countries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-
-          <select value={ranking} onChange={(e) => setRanking(e.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none">
-            {['All Rankings', 'Top 50', 'Top 100', 'Top 200'].map((item) => <option key={item}>{item}</option>)}
+          <select value={rankingFilter} onChange={(event) => changeFilter(setRankingFilter, event.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none" aria-label="Filter by ranking">
+            <option value="">All Rankings</option>
+            <option value="TOP50">Top 50</option>
+            <option value="TOP100">Top 100</option>
+            <option value="TOP200">Top 200</option>
           </select>
-
-          <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none">
-            {['All Status', 'Active', 'Draft'].map((item) => <option key={item}>{item}</option>)}
+          <input
+            value={fieldFilter}
+            onChange={(event) => changeFilter(setFieldFilter, event.target.value)}
+            placeholder="Field of study"
+            aria-label="Filter by field of study"
+            className="min-w-[150px] rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none"
+          />
+          <select value={statusFilter} onChange={(event) => changeFilter(setStatusFilter, event.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none" aria-label="Filter by status">
+            <option value="UNARCHIVED">Unarchived</option>
+            <option value="DRAFT">Draft</option>
+            <option value="PUBLISHED">Published</option>
+            <option value="ARCHIVED">Archived</option>
+            <option value="ALL">All Statuses</option>
           </select>
-
-          <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none">
-            {['QS Rank', 'Name A-Z', 'Courses'].map((item) => <option key={item}>{item}</option>)}
+          <select value={sortBy} onChange={(event) => changeFilter(setSortBy, event.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none" aria-label="Sort universities">
+            <option value="ranking">QS Rank</option>
+            <option value="name">Name A-Z</option>
+            <option value="recent">Recently Updated</option>
           </select>
-
-          <button onClick={resetFilters} title="Reset filters" className="rounded-lg bg-[#EEF3FF] p-2.5 text-slate-700 hover:bg-blue-100">
+          <button onClick={resetFilters} title="Reset filters" aria-label="Reset filters" className="rounded-lg bg-[#EEF3FF] p-2.5 text-slate-700 hover:bg-blue-100">
             <RotateCcw size={17} />
           </button>
         </div>
       </section>
 
+      {(error || countryError) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-800">
+          <span>{error || countryError}</span>
+          {error && (
+            <button
+              onClick={() => { setLoading(true); setRefreshKey((current) => current + 1) }}
+              className="font-semibold underline"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
       <section className="overflow-hidden rounded-xl border border-slate-100 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[850px] border-collapse text-left">
+          <table className="w-full min-w-[1050px] border-collapse text-left">
             <thead className="bg-[#EEF3FF] text-[11px] uppercase tracking-wide text-slate-700">
               <tr>
                 <th className="w-12 px-4 py-4">
-                  <input type="checkbox" aria-label="Select all universities" checked={filtered.length > 0 && selected.length === filtered.length} onChange={toggleAll} />
+                  <input type="checkbox" aria-label="Select all universities" checked={universities.length > 0 && universities.every((item) => selected.includes(item.id))} onChange={toggleAll} />
                 </th>
                 <th className="px-3 py-4 font-semibold">University</th>
                 <th className="px-3 py-4 font-semibold">Country</th>
-                <th className="px-3 py-4 font-semibold">QS Rank</th>
-                <th className="px-3 py-4 font-semibold">Courses</th>
-                <th className="px-3 py-4 font-semibold">Tuition From</th>
-                <th className="px-3 py-4 font-semibold">IELTS</th>
+                <th className="px-3 py-4 font-semibold">QS Rank / Source</th>
+                <th className="px-3 py-4 font-semibold">Fields of Study</th>
+                <th className="px-3 py-4 font-semibold">Tuition Range</th>
+                <th className="px-3 py-4 font-semibold">English</th>
                 <th className="px-3 py-4 font-semibold">Featured</th>
                 <th className="px-3 py-4 font-semibold">Status</th>
                 <th className="px-3 py-4 font-semibold">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-blue-50">
-              {filtered.map((u, index) => (
-                <tr key={u.id} className="transition hover:bg-emerald-50/40">
+              {loading ? (
+                <tr><td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-500">Loading universities…</td></tr>
+              ) : universities.length === 0 ? (
+                <tr><td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-500">No universities match your filters.</td></tr>
+              ) : universities.map((university, index) => (
+                <tr key={university.id} className="transition hover:bg-emerald-50/40">
                   <td className="px-4 py-4">
-                    <input type="checkbox" aria-label={`Select ${u.name}`} checked={selected.includes(u.id)} onChange={() => toggleSelected(u.id)} />
+                    <input type="checkbox" aria-label={'Select ' + university.name} checked={selected.includes(university.id)} onChange={() => toggleSelected(university.id)} />
                   </td>
                   <td className="px-3 py-4">
                     <div className="flex items-center gap-3">
-                      <div className={`hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg font-bold text-emerald-900 sm:flex ${index % 2 ? 'bg-blue-100' : 'bg-emerald-100'}`}>
-                        {u.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}
+                      <div className={'hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg font-bold text-emerald-900 sm:flex ' + (index % 2 ? 'bg-blue-100' : 'bg-emerald-100')}>
+                        {university.name.split(' ').map((part) => part[0]).slice(0, 2).join('')}
                       </div>
-                      <div>
-                        <p className="font-semibold text-slate-900">{u.name}</p>
-                        <p className="mt-1 text-xs text-slate-500">{u.location}</p>
+                      <div className="max-w-[220px]">
+                        <p className="font-semibold text-slate-900">{university.name}</p>
+                        {university.website ? (
+                          <a href={university.website} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs text-blue-700 hover:underline">
+                            {university.website}
+                          </a>
+                        ) : <p className="mt-1 text-xs text-slate-500">Website not provided</p>}
                       </div>
                     </div>
                   </td>
                   <td className="px-3 py-4 text-sm text-slate-800">
-                    <span className="mr-1.5">{u.flag}</span>{u.country}
+                    {university.country?.flag && <span className="mr-1.5">{university.country.flag}</span>}
+                    <span>{university.country?.name || '—'}</span>
+                    {university.country?.status === 'INACTIVE' && <span className="ml-1 block text-xs text-amber-700">Inactive country</span>}
                   </td>
                   <td className="px-3 py-4">
-                    <span className={`rounded-full px-2 py-1 text-xs font-semibold ${u.rank <= 50 ? 'bg-blue-100 text-slate-800' : 'bg-slate-100 text-slate-700'}`}>
-                      #{u.rank}
+                    {university.ranking == null ? (
+                      <span className="text-sm text-slate-500">Unranked</span>
+                    ) : (
+                      <>
+                        <span className={'rounded-full px-2 py-1 text-xs font-semibold ' + (university.ranking <= 50 ? 'bg-blue-100 text-slate-800' : 'bg-slate-100 text-slate-700')}>
+                          #{university.ranking}
+                        </span>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {[university.rankingSource, university.rankingYear].filter(Boolean).join(' · ') || 'Source not provided'}
+                        </p>
+                      </>
+                    )}
+                  </td>
+                  <td className="max-w-[200px] px-3 py-4 text-sm text-slate-700">
+                    {(university.fieldsOfStudy || []).length
+                      ? (university.fieldsOfStudy || []).slice(0, 3).join(', ') + ((university.fieldsOfStudy || []).length > 3 ? '…' : '')
+                      : '—'}
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-4 text-sm font-medium text-emerald-950">{formatTuition(university)}</td>
+                  <td className="px-3 py-4 text-sm text-slate-800">
+                    {university.ieltsOverallMin == null ? '—' : 'IELTS ' + Number(university.ieltsOverallMin).toLocaleString()}
+                    {university.englishRequirement && <p className="mt-1 max-w-[150px] text-xs text-slate-500">{university.englishRequirement}</p>}
+                  </td>
+                  <td className="px-3 py-4">
+                    <span title="Featured status is not supported by the current API" className="inline-flex items-center gap-1 text-xs text-slate-400">
+                      <Star size={16} aria-hidden="true" />Unavailable
                     </span>
                   </td>
-                  <td className="px-3 py-4 text-sm text-slate-700">{u.courses} courses</td>
-                  <td className="px-3 py-4 whitespace-nowrap text-sm font-medium text-emerald-950">{u.tuition}</td>
-                  <td className="px-3 py-4 text-sm text-slate-800">{u.ielts}</td>
                   <td className="px-3 py-4">
-                    <button
-                      onClick={() => setUniversities((current) => current.map((item) => item.id === u.id ? { ...item, featured: !item.featured } : item))}
-                      title={u.featured ? 'Remove featured status' : 'Feature university'}
-                      className={`text-xl ${u.featured ? 'text-amber-500' : 'text-blue-200 hover:text-amber-500'}`}
-                    >
-                      {u.featured ? '☆' : '☆'}
-                    </button>
-                  </td>
-                  <td className="px-3 py-4">
-                    <span className={`rounded-full px-3 py-1 text-[11px] font-bold uppercase ${u.status === 'Active' ? 'bg-emerald-200 text-emerald-900' : 'bg-red-100 text-red-800'}`}>
-                      {u.status}
+                    <span className={'rounded-full px-3 py-1 text-[11px] font-bold uppercase ' + (university.status === 'PUBLISHED' ? 'bg-emerald-200 text-emerald-900' : university.status === 'ARCHIVED' ? 'bg-slate-200 text-slate-700' : 'bg-amber-100 text-amber-800')}>
+                      {university.status}
                     </span>
                   </td>
-                  <td className="px-3 py-4">
-                    <button
-                      onClick={() => {
-                        setEditing(u)
-                        setShowAdd(true)
-                      }}
-                      className="rounded-lg px-2 py-1 text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
-                    >
-                      Edit
-                    </button>
+                  <td className="whitespace-nowrap px-3 py-4">
+                    <div className="flex items-center gap-1">
+                      <button disabled={opening} onClick={() => openEdit(university)} className="rounded-lg px-2 py-1 text-sm font-semibold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50">
+                        Edit
+                      </button>
+                      {university.status !== 'ARCHIVED' && (
+                        <button onClick={() => archiveUniversity(university)} className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">
+                          Archive
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
-              {filtered.length === 0 && (
-                <tr>
-                  <td colSpan="10" className="px-4 py-12 text-center text-sm text-slate-500">
-                    No universities match your filters.
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
 
         <footer className="flex flex-col gap-3 border-t border-slate-100 bg-[#F7F9FF] px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-slate-700">
-            Showing {filtered.length ? 1 : 0}–{filtered.length} of {universities.length.toLocaleString()} universities
-            {selected.length > 0 && ` · ${selected.length} selected`}
+            Showing {rangeStart}–{rangeEnd} of {pagination.total.toLocaleString()} universities
+            {selected.length > 0 && <span> · {selected.length} selected</span>}
           </p>
           <div className="flex items-center gap-2">
-            <button disabled className="rounded-lg p-2 text-slate-400 disabled:opacity-50"><ChevronLeft size={16} /></button>
-            <button className="rounded-lg bg-[#075B3A] px-3 py-2 text-sm font-semibold text-white">1</button>
-            <button className="rounded-lg bg-[#EEF3FF] px-3 py-2 text-sm text-slate-700">2</button>
-            <button className="rounded-lg bg-[#EEF3FF] px-3 py-2 text-sm text-slate-700">3</button>
-            <span className="px-1 text-slate-500">...</span>
-            <button className="rounded-lg bg-[#EEF3FF] px-3 py-2 text-sm text-slate-700">317</button>
-            <button className="rounded-lg bg-[#EEF3FF] p-2 text-slate-700"><ChevronRight size={16} /></button>
+            <button disabled={page <= 1 || loading} onClick={() => { setPage((current) => current - 1); setLoading(true) }} className="rounded-lg p-2 text-slate-700 disabled:opacity-40" aria-label="Previous page">
+              <ChevronLeft size={16} />
+            </button>
+            <span className="rounded-lg bg-[#075B3A] px-3 py-2 text-sm font-semibold text-white">{page} / {totalPages}</span>
+            <button disabled={page >= totalPages || loading} onClick={() => { setPage((current) => current + 1); setLoading(true) }} className="rounded-lg bg-[#EEF3FF] p-2 text-slate-700 disabled:opacity-40" aria-label="Next page">
+              <ChevronRight size={16} />
+            </button>
           </div>
         </footer>
       </section>
@@ -388,95 +757,132 @@ export default function Universities() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
           <p className="text-sm font-medium text-emerald-900">{selected.length} university/universities selected</p>
           <button
-            onClick={() => {
-              setUniversities((current) => current.map((u) => selected.includes(u.id) ? { ...u, status: 'Draft' } : u))
-              setSelected([])
-              setNotice('Selected universities have been moved to Draft status.')
-            }}
-            className="rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-100"
+            disabled={bulkSaving}
+            onClick={moveSelectedToDraft}
+            className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
           >
-            Move selected to Draft
+            {bulkSaving ? 'Updating…' : 'Move selected to Draft'}
           </button>
         </div>
       )}
 
-      {showAdd && (
+      {showEditor && editing && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <button aria-label="Close university editor" onClick={() => { setShowAdd(false); setEditing(null) }} className="absolute inset-0 bg-slate-950/30" />
+          <button type="button" aria-label="Close university editor" onClick={closeEditor} className="absolute inset-0 bg-slate-950/30" />
           <div className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
               <div>
-                <h2 className="text-lg font-bold text-slate-950">{editing ? 'Edit University' : 'Add University'}</h2>
-                <p className="mt-1 text-sm text-slate-500">Update university and ranking information</p>
+                <h2 className="text-lg font-bold text-slate-950">{editing.id ? 'Edit University' : 'Add University'}</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  {editing.id ? 'Update profile and ranking information' : 'New universities start as drafts.'}
+                </p>
               </div>
-              <button onClick={() => { setShowAdd(false); setEditing(null) }} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={19} /></button>
+              <button onClick={closeEditor} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close">
+                <X size={19} />
+              </button>
             </div>
-
             <form onSubmit={saveUniversity} className="flex min-h-0 flex-1 flex-col">
               <div className="flex-1 space-y-5 overflow-y-auto p-6">
+                {isArchived && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+                    This university is archived and cannot be edited here.
+                  </div>
+                )}
                 <label className="block text-sm font-medium text-slate-700">
                   University Name *
-                  <input name="name" required defaultValue={editing?.name || ''} className="mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 outline-none focus:border-emerald-500" placeholder="e.g. UNSW Sydney" />
+                  <input required disabled={isArchived} value={editing.name} onChange={(event) => updateField('name', event.target.value)} className={inputClass} />
                 </label>
-
                 <label className="block text-sm font-medium text-slate-700">
                   Country *
-                  <select name="country" defaultValue={editing?.country || 'Australia'} className="mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 outline-none focus:border-emerald-500">
-                    {countries.filter((item) => item !== 'All Countries').map((item) => <option key={item}>{item}</option>)}
-                    {!countries.includes(editing?.country) && editing?.country && <option>{editing.country}</option>}
+                  <select required disabled={isArchived} value={editing.countryId} onChange={(event) => updateField('countryId', event.target.value)} className={inputClass}>
+                    <option value="">Select an active country</option>
+                    {activeCountries.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    {activeCountry?.status !== 'ACTIVE' && activeCountry && (
+                      <option value={activeCountry.id} disabled>{activeCountry.name} (inactive)</option>
+                    )}
                   </select>
+                  {countriesLoading && <span className="mt-1 block text-xs text-slate-500">Loading active countries…</span>}
+                  {!countriesLoading && activeCountries.length === 0 && (
+                    <span className="mt-1 block text-xs text-red-700">No active countries are available.</span>
+                  )}
                 </label>
-
-                <label className="block text-sm font-medium text-slate-700">
-                  City / Location
-                  <input name="location" defaultValue={editing?.location || ''} className="mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 outline-none focus:border-emerald-500" placeholder="e.g. Sydney, NSW" />
-                </label>
-
                 <div className="grid grid-cols-2 gap-4">
                   <label className="block text-sm font-medium text-slate-700">
                     QS Rank
-                    <input name="rank" type="number" min="1" defaultValue={editing?.rank ?? ''} className="mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 outline-none focus:border-emerald-500" />
+                    <input disabled={isArchived} name="ranking" type="number" min="1" step="1" value={editing.ranking} onChange={(event) => updateField('ranking', event.target.value)} className={inputClass} />
                   </label>
                   <label className="block text-sm font-medium text-slate-700">
-                    Number of Courses
-                    <input name="courses" type="number" min="0" defaultValue={editing?.courses ?? ''} className="mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 outline-none focus:border-emerald-500" />
+                    Ranking Year
+                    <input disabled={isArchived} type="number" min="1" max="2200" step="1" value={editing.rankingYear} onChange={(event) => updateField('rankingYear', event.target.value)} className={inputClass} />
                   </label>
                 </div>
-
                 <label className="block text-sm font-medium text-slate-700">
-                  Tuition From
-                  <input name="tuition" defaultValue={editing?.tuition || ''} className="mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 outline-none focus:border-emerald-500" placeholder="e.g. AUD 32,000" />
+                  Ranking Source
+                  <input disabled={isArchived} value={editing.rankingSource} onChange={(event) => updateField('rankingSource', event.target.value)} className={inputClass} placeholder="Source for the entered rank" />
                 </label>
-
                 <label className="block text-sm font-medium text-slate-700">
-                  IELTS Requirement
-                  <input name="ielts" defaultValue={editing?.ielts || ''} className="mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 outline-none focus:border-emerald-500" placeholder="e.g. 6.5+" />
+                  Fields of Study
+                  <input disabled={isArchived} value={editing.fieldsText} onChange={(event) => updateField('fieldsText', event.target.value)} className={inputClass} placeholder="Separate fields with commas" />
+                  <span className="mt-1 block text-xs text-slate-500">Enter only verified fields for this university.</span>
                 </label>
-
+                <div className="grid grid-cols-2 gap-4">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Tuition Minimum
+                    <input disabled={isArchived} type="number" min="0" step="0.01" value={editing.tuitionMin} onChange={(event) => updateField('tuitionMin', event.target.value)} className={inputClass} />
+                  </label>
+                  <label className="block text-sm font-medium text-slate-700">
+                    Tuition Maximum
+                    <input disabled={isArchived} type="number" min="0" step="0.01" value={editing.tuitionMax} onChange={(event) => updateField('tuitionMax', event.target.value)} className={inputClass} />
+                  </label>
+                </div>
                 <label className="block text-sm font-medium text-slate-700">
-                  Status
-                  <select name="status" defaultValue={editing?.status || 'Active'} className="mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 outline-none focus:border-emerald-500">
-                    <option>Active</option>
-                    <option>Draft</option>
-                  </select>
+                  Tuition Currency
+                  <input disabled={isArchived || (editing.tuitionMin === '' && editing.tuitionMax === '')} maxLength={3} value={editing.tuitionCurrency} onChange={(event) => updateField('tuitionCurrency', event.target.value.toUpperCase())} className={inputClass} placeholder="e.g. AUD" />
                 </label>
-
-                <label className="flex items-center justify-between rounded-xl bg-[#EEF3FF] p-4">
-                  <span>
-                    <span className="block text-sm font-semibold text-slate-800">Featured University</span>
-                    <span className="mt-1 block text-xs text-slate-500">Highlight this university on public pages</span>
+                <div className="grid grid-cols-2 gap-4">
+                  <label className="block text-sm font-medium text-slate-700">
+                    IELTS Overall Minimum
+                    <input disabled={isArchived} type="number" min="0" max="9" step="0.5" value={editing.ieltsOverallMin} onChange={(event) => updateField('ieltsOverallMin', event.target.value)} className={inputClass} />
+                  </label>
+                  <label className="block text-sm font-medium text-slate-700">
+                    English Requirement
+                    <input disabled={isArchived} value={editing.englishRequirement} onChange={(event) => updateField('englishRequirement', event.target.value)} className={inputClass} />
+                  </label>
+                </div>
+                <label className="block text-sm font-medium text-slate-700">
+                  University Website
+                  <input disabled={isArchived} type="url" value={editing.website} onChange={(event) => updateField('website', event.target.value)} className={inputClass} placeholder="https://" />
+                </label>
+                <label className="block text-sm font-medium text-slate-700">
+                  Description
+                  <textarea disabled={isArchived} rows={4} value={editing.description} onChange={(event) => updateField('description', event.target.value)} className={inputClass} />
+                </label>
+                {editing.id && (
+                  <label className="block text-sm font-medium text-slate-700">
+                    Status
+                    <select disabled={isArchived} value={editing.status} onChange={(event) => updateField('status', event.target.value)} className={inputClass}>
+                      <option value="DRAFT">DRAFT</option>
+                      <option value="PUBLISHED">PUBLISHED</option>
+                    </select>
+                  </label>
+                )}
+                <div className="rounded-xl border border-slate-200 bg-[#EEF3FF] p-4">
+                  <span className="block text-sm font-semibold text-slate-800">Featured University</span>
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Featured status is not supported by the current backend API.
                   </span>
-                  <input name="featured" type="checkbox" defaultChecked={editing?.featured ?? false} className="h-4 w-4 accent-emerald-700" />
-                </label>
+                  <input type="checkbox" disabled className="mt-3 h-4 w-4 accent-emerald-700" aria-label="Featured status is not supported" />
+                </div>
               </div>
-
               <div className="flex justify-end gap-3 border-t border-slate-100 p-5">
-                <button type="button" onClick={() => { setShowAdd(false); setEditing(null) }} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <button type="button" disabled={saving} onClick={closeEditor} className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
                   Discard
                 </button>
-                <button type="submit" className="rounded-xl bg-[#075B3A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#06492F]">
-                  ✓ Save Changes
-                </button>
+                {!isArchived && (
+                  <button type="submit" disabled={saving} className="rounded-xl bg-[#075B3A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#06492F] disabled:opacity-50">
+                    {saving ? 'Saving…' : editing.id ? 'Save Changes' : 'Create Draft'}
+                  </button>
+                )}
               </div>
             </form>
           </div>

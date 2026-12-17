@@ -7,6 +7,7 @@ import API_BASE_URL from '../config/api'
 import Dashboard from '../pages/admin/DashBoard'
 import AgencyVerification from '../pages/admin/AgencyVerification'
 import Agencies from '../pages/admin/Agencies'
+import AgencyEnquiries from '../pages/admin/AgencyEnquiries'
 import Users from '../pages/admin/Users'
 import ScamReports from '../pages/admin/ScamReports'
 import Countries from '../pages/admin/Countries'
@@ -124,6 +125,7 @@ export default function AdminRoutes() {
           element={<AgencyVerification />}
         />
         <Route path="agencies" element={<Agencies />} />
+        <Route path="enquiries" element={<AgencyEnquiries />} />
 
         {/* User management */}
         <Route path="users" element={<Users />} />

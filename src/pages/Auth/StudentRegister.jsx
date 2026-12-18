@@ -14,7 +14,6 @@ export default function StudentRegister() {
     email: "",
     password: "",
     confirmPassword: "",
-    interest: "Student Visa",
   });
 
   const [error, setError] = useState("");
@@ -32,6 +31,7 @@ export default function StudentRegister() {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (loading) return;
     setError("");
     setSuccess("");
 
@@ -78,7 +78,6 @@ export default function StudentRegister() {
           email: normalizedEmail,
           password: form.password,
           confirmPassword: form.confirmPassword,
-          interest: form.interest,
         }),
       });
 
@@ -93,8 +92,12 @@ export default function StudentRegister() {
         );
       }
 
-      if (!response.ok) {
-        throw new Error(data.message || "Registration failed.");
+      if (response.status === 409) {
+        throw new Error("An account with this email already exists. Please log in.");
+      }
+
+      if (!response.ok || data?.success !== true || data?.user?.role !== "USER") {
+        throw new Error(data?.message || "Registration failed.");
       }
 
       setSuccess("Registration successful! Redirecting to login...");
@@ -231,26 +234,6 @@ export default function StudentRegister() {
               className={inputClass}
               required
             />
-          </div>
-
-          <div>
-            <label
-              htmlFor="interest"
-              className="mb-2 block text-xs font-bold uppercase text-[#667085]"
-            >
-              Area of interest
-            </label>
-            <select
-              id="interest"
-              name="interest"
-              value={form.interest}
-              onChange={handleChange}
-              className={inputClass}
-            >
-              <option>Student Visa</option>
-              <option>Work Visa</option>
-              <option>Tourist Visa</option>
-            </select>
           </div>
 
           {error && (

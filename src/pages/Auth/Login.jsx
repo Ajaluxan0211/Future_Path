@@ -49,6 +49,38 @@ function getSafeStudentDestination(from) {
   }
 }
 
+function getSafeAgencyDestination(from) {
+  const defaultDestination = "/agency/dashboard";
+  const candidate = typeof from === "string"
+    ? from
+    : from?.pathname
+      ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+      : "";
+
+  if (!candidate.startsWith("/") || candidate.startsWith("//")) {
+    return defaultDestination;
+  }
+
+  try {
+    const destination = new URL(candidate, window.location.origin);
+    const allowedAgencyPaths = new Set([
+      "/agency/dashboard",
+      "/agency/application-status",
+      "/agency/profile",
+      "/agency/enquiries",
+    ]);
+    if (
+      destination.origin !== window.location.origin ||
+      !allowedAgencyPaths.has(destination.pathname)
+    ) {
+      return defaultDestination;
+    }
+    return `${destination.pathname}${destination.search}${destination.hash}`;
+  } catch {
+    return defaultDestination;
+  }
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -130,7 +162,7 @@ export default function Login() {
       if (role === "admin") {
         navigate("/admin", { replace: true });
       } else if (role === "agency") {
-        navigate("/agency/application-status", { replace: true });
+        navigate(getSafeAgencyDestination(location.state?.from), { replace: true });
       } else {
         navigate(getSafeStudentDestination(location.state?.from), { replace: true });
       }
@@ -172,7 +204,7 @@ export default function Login() {
                   setRole(id);
                   setError("");
                 }}
-                className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-3 text-xs font-semibold transition sm:gap-1.5 sm:text-sm ${
+                className={`flex min-w-0 items-center justify-center gap-1 rounded-lg px-1 py-3 text-xs font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800 sm:gap-1.5 sm:text-sm ${
                   role === id
                     ? "bg-white text-[#075C36] shadow-sm"
                     : "text-[#667085] hover:text-[#075C36]"
@@ -238,7 +270,7 @@ export default function Login() {
                   type="button"
                   onClick={() => setShowPassword((value) => !value)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute inset-y-0 right-3 flex items-center text-[#98A2B3] hover:text-[#075C36]"
+                  className="absolute inset-y-0 right-3 flex items-center text-[#98A2B3] hover:text-[#075C36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
                 >
                   {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
                 </button>
@@ -257,7 +289,7 @@ export default function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="flex h-[52px] w-full items-center justify-center rounded-xl bg-[#0B603A] text-sm font-bold text-white transition hover:bg-[#084A2D] disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex h-[52px] w-full items-center justify-center rounded-xl bg-[#0B603A] text-sm font-bold text-white transition hover:bg-[#084A2D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? "Verifying..." : "Log in"}
             </button>

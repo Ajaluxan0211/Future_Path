@@ -43,6 +43,11 @@ const NotFound = lazy(() => import('../pages/NotFound'))
 
 const AdminRoutes = lazy(() => import('./AdminRoutes'))
 const RequireStudent = lazy(() => import('./RequireStudent'))
+const RequireAgency = lazy(() => import('./RequireAgency'))
+const AgencyLayout = lazy(() => import('../layouts/AgencyLayout'))
+const AgencyDashboard = lazy(() => import('../pages/AgencyDashboard/AgencyDashboard'))
+const AgencyProfileSettings = lazy(() => import('../pages/AgencyProfileSettings/AgencyProfileSettings'))
+const AgencyEnquiries = lazy(() => import('../pages/AgencyEnquiries/AgencyEnquiries'))
 const StudentLayout = lazy(() => import('../layouts/StudentLayout'))
 const StudentDashboard = lazy(() => import('../pages/StudentDashboard/StudentDashboard'))
 const StudentProfile = lazy(() => import('../pages/StudentProfile/StudentProfile'))
@@ -62,13 +67,14 @@ export default function AppRoutes() {
 
   const isAdminRoute = pathname.startsWith('/admin')
   const isStudentRoute = pathname.startsWith('/student')
+  const isAgencyRoute = pathname.startsWith('/agency')
   const showFooter = FOOTER_ROUTES.includes(pathname) || pathname.startsWith('/visas/')
 
   return (
     <div className="min-h-screen w-full">
       <ScrollToTop />
 
-      {!isAdminRoute && !isStudentRoute && <Navbar />}
+      {!isAdminRoute && !isStudentRoute && !isAgencyRoute && <Navbar />}
 
       <Suspense fallback={<RouteLoading />}>
         <Routes>
@@ -138,11 +144,21 @@ export default function AppRoutes() {
         />
         <Route path="/admin-register" element={<AdminRegister />} />
 
-        {/* Agency application status */}
+        {/* Protected agency workspace */}
         <Route
-          path="/agency/application-status"
-          element={<AgencyApplicationStatus />}
-        />
+          path="/agency"
+          element={
+            <RequireAgency>
+              <AgencyLayout />
+            </RequireAgency>
+          }
+        >
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<AgencyDashboard />} />
+          <Route path="application-status" element={<AgencyApplicationStatus />} />
+          <Route path="profile" element={<AgencyProfileSettings />} />
+          <Route path="enquiries" element={<AgencyEnquiries />} />
+        </Route>
 
         {/* Student dashboard */}
         <Route
@@ -167,7 +183,7 @@ export default function AppRoutes() {
         </Routes>
       </Suspense>
 
-      {!isAdminRoute && !isStudentRoute && showFooter && <Footer />}
+      {!isAdminRoute && !isStudentRoute && !isAgencyRoute && showFooter && <Footer />}
     </div>
   )
 }

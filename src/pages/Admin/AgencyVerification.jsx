@@ -32,6 +32,13 @@ const DOCUMENTS = [
   },
 ];
 
+const DOCUMENT_ROUTE_TYPES = {
+  businessRegistrationUrl: "businessRegistration",
+  migrationLicenseUrl: "migrationLicense",
+  governmentCertificateUrl: "governmentCertificate",
+  officePhotoUrl: "officePhoto",
+};
+
 export default function AgencyVerification() {
   const [agencies, setAgencies] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -185,16 +192,15 @@ export default function AgencyVerification() {
 
   function openDocument(agency, documentKey) {
     const relativeUrl = agency[documentKey];
+    const documentType = DOCUMENT_ROUTE_TYPES[documentKey];
 
-    if (!relativeUrl) {
+    if (!relativeUrl || !documentType || !agency.id) {
       setError("This document has not been uploaded.");
       return;
     }
 
-    // The backend returns URLs beginning with
-    // /uploads/agency-documents/<generated-filename>
     const documentUrl = new URL(
-      relativeUrl,
+      `${API}/admin/${encodeURIComponent(agency.id)}/documents/${documentType}`,
       API_BASE_URL
     );
 

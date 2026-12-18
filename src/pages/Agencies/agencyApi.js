@@ -27,6 +27,7 @@ async function requestAgencyData(path, options = {}) {
       401: 'Your login session could not be verified. Please refresh your login session and try again.',
       403: 'This account cannot submit an agency enquiry while signed in.',
       404: 'This approved agency is no longer available.',
+      429: 'Too many enquiries were submitted recently. Please wait a little before trying again.',
     }
     const error = new Error(messages[response.status] || GENERIC_ERROR)
     error.status = response.status

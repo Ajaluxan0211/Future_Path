@@ -10,7 +10,6 @@ import {
   Mail,
   Ban,
   Eye,
-  CheckCircle2,
   Clock3,
   Activity,
   ChevronLeft,

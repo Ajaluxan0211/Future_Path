@@ -38,13 +38,9 @@ export default function AgencyVerification() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [busyId, setBusyId] = useState("");
-  const [notes, setNotes] = useState({});
   const [filter, setFilter] = useState("PENDING");
 
   const loadAgencies = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
       const response = await fetch(`${API}/admin/list`, {
         method: "GET",
@@ -65,6 +61,7 @@ export default function AgencyVerification() {
       }
 
       setAgencies(result.agencies || []);
+      setError("");
     } catch (err) {
       setError(
         err.message ||
@@ -76,8 +73,53 @@ export default function AgencyVerification() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    fetch(`${API}/admin/list`, {
+      method: "GET",
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(
+            result.message ||
+              (response.status === 401
+                ? "Please log in as an administrator."
+                : response.status === 403
+                  ? "Administrator access is required."
+                  : "Could not load agency applications.")
+          );
+        }
+        return result;
+      })
+      .then((result) => {
+        if (!active) return;
+        setAgencies(result.agencies || []);
+        setError("");
+      })
+      .catch((err) => {
+        if (active && err.name !== "AbortError") {
+          setError(err.message || "Could not load agency applications.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
+  function refreshAgencies() {
+    setLoading(true);
+    setError("");
     loadAgencies();
-  }, [loadAgencies]);
+  }
 
   async function review(agencyId, status) {
     let rejectionReason = "";
@@ -132,6 +174,7 @@ export default function AgencyVerification() {
           `Agency ${status.toLowerCase()} successfully.`
       );
 
+      setLoading(true);
       await loadAgencies();
     } catch (err) {
       setError(err.message || "Agency review failed.");
@@ -202,7 +245,7 @@ export default function AgencyVerification() {
 
           <button
             type="button"
-            onClick={loadAgencies}
+            onClick={refreshAgencies}
             disabled={loading}
             className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50"
           >

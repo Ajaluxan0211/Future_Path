@@ -167,9 +167,6 @@ export default function Countries() {
 
   const loadCountries = useCallback(async () => {
     try {
-      setLoading(true);
-      setNotice("");
-
       const response = await fetch(`${API_URL}/admin/all`, {
         method: "GET",
         credentials: "include",
@@ -184,6 +181,8 @@ export default function Countries() {
       }
 
       setCountries(data.countries || []);
+      setNotice("");
+      setNoticeError(false);
     } catch (error) {
       setNotice(error.message || "Could not load countries.");
       setNoticeError(true);
@@ -193,8 +192,42 @@ export default function Countries() {
   }, []);
 
   useEffect(() => {
-    loadCountries();
-  }, [loadCountries]);
+    const controller = new AbortController();
+    let active = true;
+
+    fetch(`${API_URL}/admin/all`, {
+      method: "GET",
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.message || "Could not load countries.");
+        }
+        return data;
+      })
+      .then((data) => {
+        if (!active) return;
+        setCountries(data.countries || []);
+        setNotice("");
+        setNoticeError(false);
+      })
+      .catch((error) => {
+        if (active && error.name !== "AbortError") {
+          setNotice(error.message || "Could not load countries.");
+          setNoticeError(true);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
 
   // ==========================================
   // FILTER AND SORT COUNTRIES
@@ -418,6 +451,7 @@ export default function Countries() {
         );
       }
 
+      setLoading(true);
       await loadCountries();
 
       setPanelOpen(false);
@@ -460,6 +494,7 @@ export default function Countries() {
         );
       }
 
+      setLoading(true);
       await loadCountries();
 
       setNotice(

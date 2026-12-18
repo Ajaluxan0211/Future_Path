@@ -6,6 +6,7 @@ import process from "node:process";
 
 import prisma from "./lib/prisma.js";
 import { requireAuth, requireAdmin } from "./middleware/auth.js";
+import { createCsrfProtection } from "./middleware/csrf.js";
 import authRoutes from "./routes/auth.routes.js";
 import agencyRoutes from "./routes/agency.routes.js";
 import reviewRoutes from './routes/review.routes.js'
@@ -17,16 +18,21 @@ import { universityRoutes, adminUniversityRoutes } from "./routes/university.rou
 import { visaRoutes, adminVisaRoutes } from "./routes/visa.routes.js";
 import { scholarshipRoutes, adminScholarshipRoutes } from "./routes/scholarship.routes.js";
 import { agencyEnquiryRoutes, adminAgencyEnquiryRoutes } from "./routes/agencyEnquiry.routes.js";
+import adminDashboardRoutes from "./routes/adminDashboard.routes.js";
+import studentRoutes from "./routes/student.routes.js";
 
 const app = express();
 
-const configuredFrontendOrigins = process.env.FRONTEND_URL
+const rawFrontendOrigins = process.env.FRONTEND_URL
   ?.split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
+const configuredFrontendOrigins = rawFrontendOrigins?.filter((origin) => origin !== "*");
 const allowedFrontendOrigins = configuredFrontendOrigins?.length
   ? configuredFrontendOrigins
-  : ["http://localhost:5173"];
+  : rawFrontendOrigins?.includes("*")
+    ? []
+    : ["http://localhost:5173"];
 
 // --------------------------------------------------
 // Middleware
@@ -40,6 +46,7 @@ app.use(
 
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
+app.use(createCsrfProtection(allowedFrontendOrigins));
 
 // --------------------------------------------------
 // Home route
@@ -67,6 +74,7 @@ app.use("/api/universities", universityRoutes);
 app.use("/api/visas", visaRoutes);
 app.use("/api/scholarships", scholarshipRoutes);
 app.use("/api/agencies", agencyEnquiryRoutes);
+app.use("/api/student", studentRoutes);
 
 // Catalog and enquiry administration remains protected by the existing auth middleware.
 app.use("/api/admin/courses", adminCourseRoutes);
@@ -74,6 +82,7 @@ app.use("/api/admin/universities", adminUniversityRoutes);
 app.use("/api/admin/visas", adminVisaRoutes);
 app.use("/api/admin/scholarships", adminScholarshipRoutes);
 app.use("/api/admin/enquiries", adminAgencyEnquiryRoutes);
+app.use("/api/admin/dashboard", adminDashboardRoutes);
 
 // --------------------------------------------------
 // Database connection test

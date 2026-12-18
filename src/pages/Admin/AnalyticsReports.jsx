@@ -8,12 +8,10 @@ import {
   Award,
   ShieldAlert,
   TrendingUp,
-  Zap,
   Cloud,
   Database,
   Gauge,
   HardDrive,
-  History,
   ArrowRight,
   Globe,
   GraduationCap,
@@ -21,9 +19,6 @@ import {
   Monitor,
   ChevronDown,
   Download,
-  CalendarDays,
-  CheckCircle2,
-  Clock,
 } from 'lucide-react'
 
 const stats = [

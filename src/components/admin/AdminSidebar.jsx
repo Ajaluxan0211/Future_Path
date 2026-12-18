@@ -22,9 +22,7 @@ import {
   Settings,
   LogOut,
 } from 'lucide-react'
-import API_BASE_URL from '../../config/api'
-
-const API_URL = `${API_BASE_URL}/api`
+import useAuth from '../../auth/useAuth'
 
 const NAV_ITEMS = [
   { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, end: true },
@@ -52,6 +50,7 @@ const NAV_ITEMS = [
 
 export default function AdminSidebar() {
   const navigate = useNavigate()
+  const { logout } = useAuth()
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
 
@@ -62,16 +61,8 @@ export default function AdminSidebar() {
     setLogoutError('')
 
     try {
-      const response = await fetch(`${API_URL}/auth/logout`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { Accept: 'application/json' },
-      })
-      const result = await response.json().catch(() => ({}))
-
-      if (!response.ok || result.success !== true) {
-        throw new Error('Logout request failed.')
-      }
+      const result = await logout()
+      if (!result.success) throw new Error('Logout request failed.')
 
       try {
         localStorage.removeItem('user')

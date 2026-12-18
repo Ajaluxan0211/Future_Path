@@ -8,7 +8,6 @@ import {
   X,
   Save,
   RefreshCw,
-  Globe,
   Trash2,
 } from "lucide-react";
 import API_BASE_URL from "../../config/api";
@@ -142,9 +141,6 @@ export default function CountryComparison() {
 
   const loadCountries = async () => {
     try {
-      setLoading(true);
-      setError("");
-
       const response = await fetch(`${API_URL}/admin/all`, {
         method: "GET",
         credentials: "include",
@@ -157,6 +153,7 @@ export default function CountryComparison() {
       }
 
       setCountries(data.countries || []);
+      setError("");
     } catch (err) {
       setError(err.message || "Unable to connect to the backend.");
     } finally {
@@ -165,8 +162,46 @@ export default function CountryComparison() {
   };
 
   useEffect(() => {
-    loadCountries();
+    const controller = new AbortController();
+    let active = true;
+
+    fetch(`${API_URL}/admin/all`, {
+      method: "GET",
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to load countries.");
+        }
+        return data;
+      })
+      .then((data) => {
+        if (!active) return;
+        setCountries(data.countries || []);
+        setError("");
+      })
+      .catch((err) => {
+        if (active && err.name !== "AbortError") {
+          setError(err.message || "Unable to connect to the backend.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
+
+  function refreshCountries() {
+    setLoading(true);
+    setError("");
+    loadCountries();
+  }
 
   const filteredCountries = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -421,7 +456,7 @@ export default function CountryComparison() {
 
             <button
               type="button"
-              onClick={loadCountries}
+              onClick={refreshCountries}
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw size={15} />

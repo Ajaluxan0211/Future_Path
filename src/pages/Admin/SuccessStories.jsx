@@ -113,9 +113,6 @@ export default function SuccessStories() {
   const [viewStory, setViewStory] = useState(null)
 
   async function fetchStories() {
-    setLoading(true)
-    setError('')
-
     try {
       const response = await fetch(`${API_URL}/admin/all`, {
         method: 'GET',
@@ -130,6 +127,7 @@ export default function SuccessStories() {
 
       setStories(data.stories || [])
       setSelected([])
+      setError('')
     } catch (err) {
       setError(err.message || 'Unable to connect to the backend.')
     } finally {
@@ -138,8 +136,47 @@ export default function SuccessStories() {
   }
 
   useEffect(() => {
-    fetchStories()
+    const controller = new AbortController()
+    let active = true
+
+    fetch(`${API_URL}/admin/all`, {
+      method: 'GET',
+      credentials: 'include',
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json()
+        if (!response.ok) {
+          throw new Error(data.message || 'Failed to load stories.')
+        }
+        return data
+      })
+      .then((data) => {
+        if (!active) return
+        setStories(data.stories || [])
+        setSelected([])
+        setError('')
+      })
+      .catch((err) => {
+        if (active && err.name !== 'AbortError') {
+          setError(err.message || 'Unable to connect to the backend.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
+
+  function refreshStories() {
+    setLoading(true)
+    setError('')
+    fetchStories()
+  }
 
   const pendingCount = stories.filter(
     (story) => story.status === 'PENDING',
@@ -242,6 +279,7 @@ export default function SuccessStories() {
         throw new Error(data.message || 'Failed to update story.')
       }
 
+      setLoading(true)
       await fetchStories()
       setNotice(message)
       setMenuId(null)
@@ -274,6 +312,7 @@ export default function SuccessStories() {
         throw new Error(data.message || 'Failed to delete story.')
       }
 
+      setLoading(true)
       await fetchStories()
       setNotice('Story deleted successfully.')
       setMenuId(null)
@@ -322,6 +361,7 @@ export default function SuccessStories() {
         throw new Error(data.message || 'Some stories could not be approved.')
       }
 
+      setLoading(true)
       await fetchStories()
       setNotice('Selected stories approved successfully.')
     } catch (err) {
@@ -395,7 +435,7 @@ export default function SuccessStories() {
 
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={fetchStories}
+              onClick={refreshStories}
               disabled={loading || actionLoading}
               className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
             >

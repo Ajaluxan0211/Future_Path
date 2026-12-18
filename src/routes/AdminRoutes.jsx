@@ -1,76 +1,36 @@
 
-import { useEffect, useState } from 'react'
+import { lazy, Suspense } from 'react'
 import { Navigate, Routes, Route, useLocation } from 'react-router-dom'
 
 import AdminLayout from '../layouts/AdminLayout'
-import API_BASE_URL from '../config/api'
-import Dashboard from '../pages/Admin/DashBoard'
-import AgencyVerification from '../pages/Admin/AgencyVerification'
-import Agencies from '../pages/Admin/Agencies'
-import AgencyEnquiries from '../pages/Admin/AgencyEnquiries'
-import Users from '../pages/Admin/Users'
-import ScamReports from '../pages/Admin/ScamReports'
-import Countries from '../pages/Admin/Countries'
-import CountryComparison from '../pages/Admin/CountryComparison'
-import Visas from '../pages/Admin/Visas'
-import Courses from '../pages/Admin/Courses'
-import Universities from '../pages/Admin/Universities'
-import Scholarships from '../pages/Admin/Scholarships'
-import SuccessStories from '../pages/Admin/SuccessStories'
-import AnalyticsReports from '../pages/Admin/AnalyticsReports'
-import Notifications from '../pages/Admin/Notifications'
-import AdminUsersRoles from '../pages/Admin/AdminUsersRoles'
-import AuditLogs from '../pages/Admin/AuditLogs'
-import Settings from '../pages/Admin/Settings'
+import RouteLoading from '../components/RouteLoading'
+import useAuth from '../auth/useAuth'
+
+const Dashboard = lazy(() => import('../pages/Admin/DashBoard'))
+const AgencyVerification = lazy(() => import('../pages/Admin/AgencyVerification'))
+const Agencies = lazy(() => import('../pages/Admin/Agencies'))
+const AgencyEnquiries = lazy(() => import('../pages/Admin/AgencyEnquiries'))
+const Users = lazy(() => import('../pages/Admin/Users'))
+const ScamReports = lazy(() => import('../pages/Admin/ScamReports'))
+const Countries = lazy(() => import('../pages/Admin/Countries'))
+const CountryComparison = lazy(() => import('../pages/Admin/CountryComparison'))
+const Visas = lazy(() => import('../pages/Admin/Visas'))
+const Courses = lazy(() => import('../pages/Admin/Courses'))
+const Universities = lazy(() => import('../pages/Admin/Universities'))
+const Scholarships = lazy(() => import('../pages/Admin/Scholarships'))
+const SuccessStories = lazy(() => import('../pages/Admin/SuccessStories'))
+const AnalyticsReports = lazy(() => import('../pages/Admin/AnalyticsReports'))
+const Notifications = lazy(() => import('../pages/Admin/Notifications'))
+const AdminUsersRoles = lazy(() => import('../pages/Admin/AdminUsersRoles'))
+const AuditLogs = lazy(() => import('../pages/Admin/AuditLogs'))
+const Settings = lazy(() => import('../pages/Admin/Settings'))
+const NotFound = lazy(() => import('../pages/NotFound'))
 
 function RequireAdmin({ children }) {
   const location = useLocation()
-  const [authStatus, setAuthStatus] = useState('checking')
-  const [retryCount, setRetryCount] = useState(0)
+  const { status, user, error, refreshSession } = useAuth()
 
-  useEffect(() => {
-    const controller = new AbortController()
-
-    async function verifyAdminSession() {
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
-          method: 'GET',
-          credentials: 'include',
-          headers: { Accept: 'application/json' },
-          signal: controller.signal,
-        })
-        const result = await response.json().catch(() => ({}))
-
-        if (response.status === 401) {
-          setAuthStatus('unauthenticated')
-          return
-        }
-
-        if (response.status === 403) {
-          setAuthStatus('forbidden')
-          return
-        }
-
-        if (!response.ok) {
-          throw new Error('Could not verify administrator access.')
-        }
-
-        if (!result.success || !result.user) {
-          setAuthStatus('unauthenticated')
-          return
-        }
-
-        setAuthStatus(result.user.role === 'ADMIN' ? 'authorized' : 'forbidden')
-      } catch (error) {
-        if (error.name !== 'AbortError') setAuthStatus('error')
-      }
-    }
-
-    verifyAdminSession()
-    return () => controller.abort()
-  }, [retryCount])
-
-  if (authStatus === 'checking') {
+  if (status === 'loading') {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#F0F7F4] text-sm text-slate-600" role="status">
         Verifying administrator access…
@@ -78,27 +38,24 @@ function RequireAdmin({ children }) {
     )
   }
 
-  if (authStatus === 'unauthenticated') {
+  if (status === 'unauthenticated') {
     return <Navigate to="/login" replace state={{ from: location }} />
   }
 
-  if (authStatus === 'forbidden') {
+  if (status === 'authenticated' && user?.role !== 'ADMIN') {
     return <Navigate to="/" replace />
   }
 
-  if (authStatus === 'error') {
+  if (status === 'error') {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#F0F7F4] px-4">
         <div className="max-w-md rounded-xl border border-red-200 bg-white p-6 text-center shadow-sm">
           <p className="text-sm text-red-800" role="alert">
-            Could not verify administrator access. Check your connection and try again.
+            {error || 'Could not verify administrator access. Check your connection and try again.'}
           </p>
           <button
             type="button"
-            onClick={() => {
-              setAuthStatus('checking')
-              setRetryCount((count) => count + 1)
-            }}
+            onClick={() => refreshSession()}
             className="mt-4 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900"
           >
             Retry
@@ -113,7 +70,8 @@ function RequireAdmin({ children }) {
 
 export default function AdminRoutes() {
   return (
-    <Routes>
+    <Suspense fallback={<RouteLoading />}>
+      <Routes>
       <Route element={<RequireAdmin><AdminLayout /></RequireAdmin>}>
 
         {/* Dashboard */}
@@ -126,6 +84,10 @@ export default function AdminRoutes() {
         />
         <Route path="agencies" element={<Agencies />} />
         <Route path="enquiries" element={<AgencyEnquiries />} />
+        <Route
+          path="agency-enquiries"
+          element={<Navigate to="/admin/enquiries" replace />}
+        />
 
         {/* User management */}
         <Route path="users" element={<Users />} />
@@ -154,7 +116,10 @@ export default function AdminRoutes() {
         <Route path="audit-logs" element={<AuditLogs />} />
         <Route path="settings" element={<Settings />} />
 
+        <Route path="*" element={<NotFound />} />
+
       </Route>
-    </Routes>
+      </Routes>
+    </Suspense>
   )
 }

@@ -8,7 +8,6 @@ import {
   Download,
   Filter,
   MapPin,
-  FileText,
   Mail,
   Eye,
   X,
@@ -125,9 +124,6 @@ export default function ScamReports() {
   // --------------------------------------------------
 
   const fetchReports = useCallback(async () => {
-    setLoading(true);
-    setError("");
-
     try {
       const response = await fetch(
         `${API_URL}/api/scam-reports/admin`,
@@ -171,6 +167,7 @@ export default function ScamReports() {
           formattedReports.find((report) => report.id === current.id) || null
         );
       });
+      setError("");
     } catch (err) {
       console.error("Load scam reports error:", err);
       setError(err.message || "Cannot connect to the backend.");
@@ -180,8 +177,61 @@ export default function ScamReports() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    fetch(`${API_URL}/api/scam-reports/admin`, {
+      method: "GET",
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || "Failed to load scam reports.");
+        }
+        return data;
+      })
+      .then((data) => {
+        if (!active) return;
+        const formattedReports = (data.reports || []).map(normalizeReport);
+        setReports(formattedReports);
+        setStats(
+          data.stats || {
+            total: formattedReports.length,
+            new: formattedReports.filter((report) => report.status === "NEW").length,
+            investigating: formattedReports.filter((report) => report.status === "INVESTIGATING").length,
+            resolved: formattedReports.filter((report) => report.status === "RESOLVED").length,
+            highPriority: formattedReports.filter((report) => report.priority === "HIGH").length,
+          }
+        );
+        setSelectedReport((current) =>
+          current
+            ? formattedReports.find((report) => report.id === current.id) || null
+            : null
+        );
+        setError("");
+      })
+      .catch((err) => {
+        if (active && err.name !== "AbortError") {
+          setError(err.message || "Cannot connect to the backend.");
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, []);
+
+  const refreshReports = () => {
+    setLoading(true);
+    setError("");
     fetchReports();
-  }, [fetchReports]);
+  };
 
   // --------------------------------------------------
   // Update report status in PostgreSQL
@@ -219,6 +269,7 @@ export default function ScamReports() {
         `Report status updated to ${STATUS_LABELS[newStatus]}.`
       );
 
+      setLoading(true);
       await fetchReports();
     } catch (err) {
       console.error("Update report status error:", err);
@@ -264,6 +315,7 @@ export default function ScamReports() {
       setCaseNote("");
       setNotice("Investigation note saved successfully.");
 
+      setLoading(true);
       await fetchReports();
     } catch (err) {
       console.error("Save case note error:", err);
@@ -304,6 +356,7 @@ export default function ScamReports() {
       }
 
       setNotice("Report priority updated successfully.");
+      setLoading(true);
       await fetchReports();
     } catch (err) {
       console.error("Update priority error:", err);
@@ -488,7 +541,7 @@ export default function ScamReports() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={fetchReports}
+            onClick={refreshReports}
             disabled={loading}
             className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >

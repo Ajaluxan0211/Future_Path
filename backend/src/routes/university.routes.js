@@ -47,10 +47,19 @@ publicRoutes.get("/", async (req, res) => {
   if (req.query.minRanking !== undefined && req.query.maxRanking !== undefined && Number(req.query.minRanking) > Number(req.query.maxRanking)) {
     return res.status(400).json({ success: false, message: "minRanking cannot exceed maxRanking." });
   }
+  const sortBy = String(req.query.sortBy ?? "ranking").toLowerCase();
+  if (!["ranking", "name", "recent"].includes(sortBy)) {
+    return res.status(400).json({ success: false, message: "sortBy must be ranking, name, or recent." });
+  }
+  const orderBy = sortBy === "name"
+    ? [{ name: "asc" }, { id: "asc" }]
+    : sortBy === "recent"
+      ? [{ updatedAt: "desc" }, { name: "asc" }, { id: "asc" }]
+      : [{ ranking: { sort: "asc", nulls: "last" } }, { name: "asc" }, { id: "asc" }];
   try {
     const where = publicWhere(req.query);
     const [universities, total] = await Promise.all([
-      prisma.university.findMany({ where, include, orderBy: [{ ranking: "asc" }, { name: "asc" }], skip: pagination.skip, take: pagination.pageSize }),
+      prisma.university.findMany({ where, include, orderBy, skip: pagination.skip, take: pagination.pageSize }),
       prisma.university.count({ where }),
     ]);
     return res.json({ success: true, universities, pagination: paginationResponse(pagination.page, pagination.pageSize, total) });

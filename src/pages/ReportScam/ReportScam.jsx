@@ -5,7 +5,6 @@ import {
   MapPin,
   XCircle,
   Globe,
-  Clock,
   Send,
   ShieldAlert,
   CheckCircle2,
@@ -23,35 +22,21 @@ const COMPLAINT_TYPES = [
   "Other",
 ];
 
-const COMMUNITY_ALERTS = [
+const PREVENTION_GUIDANCE = [
   {
-    name: "Universal Path Ltd.",
-    status: "URGENT",
-    statusBg: "#FEE2E2",
-    statusColor: "#B91C1C",
+    title: "Verify outcome claims",
     description:
-      'Reporting massive upfront fees for "guaranteed" Work Visas in Canada.',
-    location: "Dubai, UAE",
-    time: "Community safety example",
+      "Check visa, admission, and eligibility claims with the relevant official authority or education provider.",
   },
   {
-    name: "Visa Express Hub",
-    status: "INVESTIGATING",
-    statusBg: "#D1FAE5",
-    statusColor: "#047857",
+    title: "Review payment terms",
     description:
-      "Reports of inconsistent document requirements and suspicious requests.",
-    location: "Mumbai, India",
-    time: "Community safety example",
+      "Ask for fees, payment recipients, and refund terms in writing, and keep copies of receipts.",
   },
   {
-    name: "EuroMigration Pros",
-    status: "URGENT",
-    statusBg: "#FEE2E2",
-    statusColor: "#B91C1C",
-    description: "Reports concerning suspected fake government endorsement seals.",
-    location: "Lagos, Nigeria",
-    time: "Community safety example",
+    title: "Take time to decide",
+    description:
+      "Review documents and deadlines carefully before paying or sharing personal information.",
   },
 ];
 
@@ -152,7 +137,7 @@ export default function ReportScam() {
 
             <div>
               <h1 className="text-3xl font-bold leading-tight text-white">
-                Report a Scam & Fraudulent Agency
+                Report a concern about a possible scam
               </h1>
               <p className="mt-2 text-sm text-white/90">
                 Help us protect the migration community by reporting suspicious behavior.
@@ -190,7 +175,7 @@ export default function ReportScam() {
                     maxLength={150}
                     value={agencyName}
                     onChange={(e) => setAgencyName(e.target.value)}
-                    placeholder="e.g. Global Visa Partners"
+                    placeholder="Enter the agency or business name"
                     className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700"
                     style={{ backgroundColor: "#F0F7F4" }}
                   />
@@ -274,8 +259,9 @@ export default function ReportScam() {
                 </div>
 
                 <p className="mb-4 text-xs leading-relaxed text-gray-500">
-                  Leave your details if you would like our investigations team to
-                  follow up with you.
+                  Optional contact details are saved with your report for
+                  administrator review. Do not include sensitive account or
+                  identity information.
                 </p>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -321,7 +307,7 @@ export default function ReportScam() {
                 style={{ backgroundColor: "#C91414" }}
               >
                 <Send size={16} />
-                {loading ? "Submitting..." : "Submit Official Report"}
+                {loading ? "Submitting..." : "Submit report"}
               </button>
 
               <p className="mt-3 text-center text-xs text-gray-400">
@@ -343,27 +329,11 @@ export default function ReportScam() {
               <div className="mb-5 flex items-center gap-3">
                 <AlertTriangle size={20} className="text-red-500" />
                 <h2 className="text-lg font-bold text-white">
-                  What to watch out for
+                  General precautions
                 </h2>
               </div>
 
-              {[
-                {
-                  title: "Guaranteed Visas",
-                  description:
-                    'No agency can "guarantee" a visa. Only government authorities make final decisions.',
-                },
-                {
-                  title: "Cash-Only or Crypto Payments",
-                  description:
-                    "Legitimate agencies use traceable bank accounts and provide official invoices.",
-                },
-                {
-                  title: "Urgent Action Required",
-                  description:
-                    "Scammers use artificial time pressure to prevent proper research.",
-                },
-              ].map((item) => (
+              {PREVENTION_GUIDANCE.map((item) => (
                 <div key={item.title} className="mb-5 flex gap-3 last:mb-0">
                   <XCircle size={18} className="shrink-0 text-red-500" />
                   <div>
@@ -386,50 +356,19 @@ export default function ReportScam() {
                 <div className="flex items-center gap-2.5">
                   <Globe size={18} style={{ color: "#0D8060" }} />
                   <h2 className="text-lg font-bold text-gray-900">
-                    Community Alerts
+                    Public scam alerts
                   </h2>
                 </div>
-                <span className="text-xs font-bold text-gray-800">INFO</span>
+                <span className="text-xs font-bold text-gray-800">STATUS</span>
               </div>
-
-              {COMMUNITY_ALERTS.map((alert, index) => (
-                <div
-                  key={alert.name}
-                  className={`px-5 py-4 ${
-                    index !== COMMUNITY_ALERTS.length - 1
-                      ? "border-b border-gray-200"
-                      : ""
-                  }`}
-                >
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-gray-900">
-                      {alert.name}
-                    </h3>
-                    <span
-                      className="rounded px-2 py-1 text-xs font-bold"
-                      style={{
-                        backgroundColor: alert.statusBg,
-                        color: alert.statusColor,
-                      }}
-                    >
-                      {alert.status}
-                    </span>
-                  </div>
-                  <p className="mb-3 text-xs leading-relaxed text-gray-500">
-                    {alert.description}
-                  </p>
-                  <div className="flex items-center gap-4 text-xs text-gray-400">
-                    <span className="flex items-center gap-1">
-                      <MapPin size={11} /> {alert.location}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock size={11} /> {alert.time}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              <div className="px-5 py-4 text-center text-xs text-gray-500">
-                Community information examples
+              <div className="px-5 py-6 text-center">
+                <p className="text-sm font-semibold text-gray-800">
+                  No public scam alerts are currently available.
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-gray-500">
+                  Reports submitted here are available to administrators for
+                  review and are not displayed as public allegations.
+                </p>
               </div>
             </div>
 

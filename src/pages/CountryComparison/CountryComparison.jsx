@@ -182,16 +182,13 @@ const comparisonSections = [
 
 export default function CountryComparison() {
   const [countries, setCountries] = useState([])
-  const [selectedCountries, setSelectedCountries] = useState([])
+  const [selectedCountriesState, setSelectedCountries] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   // Fetch active countries from the backend
   const fetchCountries = async () => {
     try {
-      setLoading(true)
-      setError('')
-
       const response = await fetch(API_URL)
 
       if (!response.ok) {
@@ -207,6 +204,7 @@ export default function CountryComparison() {
       }
 
       setCountries(data.countries || [])
+      setError('')
     } catch (err) {
       console.error('Country comparison error:', err)
       setError(
@@ -218,36 +216,69 @@ export default function CountryComparison() {
   }
 
   useEffect(() => {
-    fetchCountries()
+    const controller = new AbortController()
+    let active = true
+
+    fetch(API_URL, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Unable to load countries.')
+        return response.json()
+      })
+      .then((data) => {
+        if (!data.success) {
+          throw new Error(data.message || 'Failed to load countries.')
+        }
+        if (!active) return
+        setCountries(data.countries || [])
+        setError('')
+      })
+      .catch((err) => {
+        if (active && err.name !== 'AbortError') {
+          console.error('Country comparison error:', err)
+          setError(err.message || 'Something went wrong while loading countries.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
 
-  // Remove countries that are no longer available
-  useEffect(() => {
-    setSelectedCountries((previous) =>
-      previous.filter((selected) =>
-        countries.some((country) => country.id === selected.id)
-      )
-    )
-  }, [countries])
+  const selectedCountries = selectedCountriesState.filter((selected) =>
+    countries.some((country) => country.id === selected.id)
+  )
+
+  const refreshCountries = () => {
+    setLoading(true)
+    setError('')
+    fetchCountries()
+  }
 
   // Toggle one country at a time
   const toggleCountry = (country) => {
     setSelectedCountries((previous) => {
-      const alreadySelected = previous.some(
+      const availableSelection = previous.filter((selected) =>
+        countries.some((item) => item.id === selected.id)
+      )
+      const alreadySelected = availableSelection.some(
         (item) => item.id === country.id
       )
 
       if (alreadySelected) {
-        return previous.filter(
+        return availableSelection.filter(
           (item) => item.id !== country.id
         )
       }
 
-      if (previous.length >= 5) {
-        return previous
+      if (availableSelection.length >= 5) {
+        return availableSelection
       }
 
-      return [...previous, country]
+      return [...availableSelection, country]
     })
   }
 
@@ -321,7 +352,7 @@ export default function CountryComparison() {
 
               <button
                 type="button"
-                onClick={fetchCountries}
+                onClick={refreshCountries}
                 className="mt-3 inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
               >
                 <RefreshCw size={15} />

@@ -1,7 +1,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Star, MessageSquare, Send, LoaderCircle } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
+import useAuth from '../../auth/useAuth'
 
 const API_URL = `${API_BASE_URL}/api/reviews`
 
@@ -39,6 +41,7 @@ function Stars({ rating, interactive = false, onChange }) {
 }
 
 export default function AgencyReviews({ agencyId, isSample = false }) {
+  const { status: authStatus, user } = useAuth()
   const [reviews, setReviews] = useState([])
   const [averageRating, setAverageRating] = useState(0)
   const [reviewCount, setReviewCount] = useState(0)
@@ -50,16 +53,7 @@ export default function AgencyReviews({ agencyId, isSample = false }) {
   const [error, setError] = useState('')
 
   const loadReviews = useCallback(async () => {
-    if (!agencyId || isSample) {
-      setReviews([])
-      setAverageRating(0)
-      setReviewCount(0)
-      setLoading(false)
-      return
-    }
-
-    setLoading(true)
-    setError('')
+    if (!agencyId || isSample) return
 
     try {
       const response = await fetch(
@@ -76,6 +70,7 @@ export default function AgencyReviews({ agencyId, isSample = false }) {
       setReviews(result.reviews || [])
       setAverageRating(Number(result.averageRating || 0))
       setReviewCount(Number(result.reviewCount || 0))
+      setError('')
     } catch (err) {
       setError(err.message || 'Could not load reviews.')
     } finally {
@@ -84,8 +79,43 @@ export default function AgencyReviews({ agencyId, isSample = false }) {
   }, [agencyId, isSample])
 
   useEffect(() => {
-    loadReviews()
-  }, [loadReviews])
+    if (!agencyId || isSample) return undefined
+
+    const controller = new AbortController()
+    let active = true
+
+    fetch(`${API_URL}/agencies/${encodeURIComponent(agencyId)}`, {
+      credentials: 'include',
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const result = await response.json()
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || 'Could not load reviews.')
+        }
+        return result
+      })
+      .then((result) => {
+        if (!active) return
+        setReviews(result.reviews || [])
+        setAverageRating(Number(result.averageRating || 0))
+        setReviewCount(Number(result.reviewCount || 0))
+        setError('')
+      })
+      .catch((err) => {
+        if (active && err.name !== 'AbortError') {
+          setError(err.message || 'Could not load reviews.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [agencyId, isSample])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -134,6 +164,7 @@ export default function AgencyReviews({ agencyId, isSample = false }) {
       setComment('')
       setRating(5)
       setMessage('Your review was submitted successfully.')
+      setLoading(true)
       await loadReviews()
     } catch (err) {
       setError(err.message || 'Could not submit your review.')
@@ -187,6 +218,16 @@ export default function AgencyReviews({ agencyId, isSample = false }) {
           <p className="mt-3 rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-900">
             This is a sample agency. Reviews can be submitted for approved
             agencies registered in the database.
+          </p>
+        ) : authStatus === 'loading' ? (
+          <p className="mt-3 text-sm text-slate-500" role="status">Checking account access…</p>
+        ) : authStatus !== 'authenticated' ? (
+          <p className="mt-3 rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+            <Link to="/login" className="font-semibold text-emerald-800 underline">Sign in as a student</Link> to submit a review.
+          </p>
+        ) : user?.role !== 'USER' ? (
+          <p className="mt-3 rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+            Only student accounts can submit agency reviews.
           </p>
         ) : (
           <form onSubmit={handleSubmit} className="mt-5 space-y-5">
@@ -271,7 +312,7 @@ export default function AgencyReviews({ agencyId, isSample = false }) {
           Reviews from users
         </h3>
 
-        {loading ? (
+        {loading && agencyId && !isSample ? (
           <div className="flex items-center gap-2 rounded-2xl bg-white p-6 text-slate-500">
             <LoaderCircle size={18} className="animate-spin" />
             Loading reviews...

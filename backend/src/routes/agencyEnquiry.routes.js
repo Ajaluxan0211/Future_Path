@@ -1,6 +1,7 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { agencyEnquiryRateLimit } from "../middleware/rateLimit.js";
 import { paginationResponse, parsePagination, parseString, sendPrismaError } from "../lib/catalog.js";
 
 const publicRoutes = express.Router();
@@ -12,7 +13,7 @@ function optionalAuth(req, res, next) {
   return requireAuth(req, res, next);
 }
 
-publicRoutes.post("/:agencyId/enquiries", optionalAuth, async (req, res) => {
+publicRoutes.post("/:agencyId/enquiries", agencyEnquiryRateLimit, optionalAuth, async (req, res) => {
   const body = req.body ?? {};
   const contactName = parseString(body.contactName, "contactName", { required: true, max: 160 });
   const email = parseString(body.email, "email", { required: true, max: 254 });

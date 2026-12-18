@@ -18,6 +18,7 @@ import { universityRoutes, adminUniversityRoutes } from "./routes/university.rou
 import { visaRoutes, adminVisaRoutes } from "./routes/visa.routes.js";
 import { scholarshipRoutes, adminScholarshipRoutes } from "./routes/scholarship.routes.js";
 import { agencyEnquiryRoutes, adminAgencyEnquiryRoutes } from "./routes/agencyEnquiry.routes.js";
+import agencyPrivateEnquiryRoutes from "./routes/agencyPrivateEnquiry.routes.js";
 import adminDashboardRoutes from "./routes/adminDashboard.routes.js";
 import studentRoutes from "./routes/student.routes.js";
 
@@ -64,6 +65,7 @@ app.use("/api/auth", authRoutes);
 // Agency registration, document upload, review,
 // approval/rejection, application status and public list
 // --------------------------------------------------
+app.use("/api/agency/enquiries", agencyPrivateEnquiryRoutes);
 app.use("/api/agency", agencyRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/scam-reports", scamReportRoutes);
@@ -214,6 +216,13 @@ app.use((error, _req, res, _next) => {
 
   if (res.headersSent) {
     return;
+  }
+
+  if (error?.type === "entity.parse.failed") {
+    return res.status(400).json({
+      success: false,
+      message: "Request body contains invalid JSON.",
+    });
   }
 
   return res.status(500).json({

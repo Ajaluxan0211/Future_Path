@@ -4,49 +4,60 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
+import { fileURLToPath } from "node:url";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { registrationRateLimit } from "../middleware/rateLimit.js";
+import adminAgencyDocumentRoutes from "./agencyVerificationDocument.routes.js";
+import {
+  AGENCY_DOCUMENT_MIME_EXTENSIONS,
+  MAX_AGENCY_DOCUMENT_SIZE,
+  deleteNewAgencyUploads,
+  validateAgencyDocumentContent,
+  validateDeclaredAgencyDocument,
+} from "../services/agencyDocumentSecurity.js";
+import {
+  canEditAgencyProfile,
+  containsControlCharacters,
+  normalizeActiveAgencyCountries,
+  normalizeActiveAgencyCountry,
+  normalizeAgencyPhone,
+  normalizeAgencyServices,
+  normalizeAgencyWebsite,
+  trimmedString,
+  validateAgencyProfilePatch,
+} from "../services/agencyProfileValidation.js";
+import { validateAgencyDecisionPayload } from "../services/agencyVerificationValidation.js";
 
 const router = Router();
 
-// Resolve uploads relative to the backend directory, not the terminal's
-// current working directory.
-const uploadDir = path.resolve("uploads/agency-documents");
-fs.mkdirSync(uploadDir, { recursive: true });
-
-const DOCUMENT_TYPES = {
-  businessRegistration: "businessRegistrationUrl",
-  businessRegistrationDocument: "businessRegistrationUrl",
-  migrationLicense: "migrationLicenseUrl",
-  migrationLicenseDocument: "migrationLicenseUrl",
-  governmentCertificate: "governmentCertificateUrl",
-  governmentRegistrationDocument: "governmentCertificateUrl",
-  officePhoto: "officePhotoUrl",
-};
+// New uploads always use the backend-owned directory. The project-root
+// location is read-only fallback storage for references created by older
+// launches that started the server from the repository root.
+const backendDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const uploadDir = path.join(backendDirectory, "uploads", "agency-documents");
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, callback) => callback(null, uploadDir),
+  destination: (_req, _file, callback) => {
+    fs.mkdir(uploadDir, { recursive: true }, (error) => callback(error, uploadDir));
+  },
   filename: (_req, file, callback) => {
-    const extension = path.extname(file.originalname).toLowerCase();
-    callback(null, `${crypto.randomUUID()}${extension}`);
+    const declaredFile = validateDeclaredAgencyDocument(file);
+    callback(declaredFile.error || null, `${crypto.randomUUID()}${declaredFile.extension || ""}`);
   },
 });
 
-const allowedMimeTypes = new Set([
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-]);
+const allowedMimeTypes = new Set(Object.keys(AGENCY_DOCUMENT_MIME_EXTENSIONS));
 
 const upload = multer({
   storage,
   limits: {
-    fileSize: 10 * 1024 * 1024,
+    fileSize: MAX_AGENCY_DOCUMENT_SIZE,
     files: 4,
+    fields: 24,
+    parts: 32,
   },
   fileFilter: (_req, file, callback) => {
     if (!allowedMimeTypes.has(file.mimetype)) {
@@ -54,6 +65,8 @@ const upload = multer({
         new Error("Only PDF, JPG, PNG, and WebP files are allowed.")
       );
     }
+    const validation = validateDeclaredAgencyDocument(file);
+    if (validation.error) return callback(new Error(validation.error));
     callback(null, true);
   },
 });
@@ -66,15 +79,7 @@ const agencyDocuments = upload.fields([
 ]);
 
 function deleteUploadedFiles(files = {}) {
-  for (const file of Object.values(files).flat()) {
-    if (file?.path && fs.existsSync(file.path)) {
-      try {
-        fs.unlinkSync(file.path);
-      } catch (error) {
-        console.error("Could not remove uploaded file:", error.message);
-      }
-    }
-  }
+  return deleteNewAgencyUploads(files, uploadDir);
 }
 
 function fileUrl(file) {
@@ -114,6 +119,41 @@ function safeAgency(agency) {
   };
 }
 
+const AGENCY_PROFILE_SELECT = {
+  name: true,
+  description: true,
+  website: true,
+  phone: true,
+  address: true,
+  country: true,
+  services: true,
+  operatingCountries: true,
+  verificationStatus: true,
+  rejectionReason: true,
+  submittedAt: true,
+  user: { select: { email: true } },
+};
+
+function safeAgencyProfile(agency) {
+  return {
+    name: agency.name,
+    description: agency.description,
+    website: agency.website,
+    phone: agency.phone,
+    address: agency.address,
+    country: agency.country,
+    services: agency.services,
+    operatingCountries: agency.operatingCountries,
+    verificationStatus: agency.verificationStatus,
+    rejectionReason:
+      agency.verificationStatus === "REJECTED"
+        ? agency.rejectionReason
+        : null,
+    submittedAt: agency.submittedAt,
+    accountEmail: agency.user?.email ?? null,
+  };
+}
+
 // ---------------------------------------------------------
 // POST /api/agency/register
 // Create an agency account and submit its documents together.
@@ -125,9 +165,16 @@ router.post(
     agencyDocuments(req, res, (error) => {
       if (error) {
         deleteUploadedFiles(req.files);
+          const message = error.code === "LIMIT_FILE_SIZE"
+            ? "Each verification document must be 10 MB or smaller."
+            : error.code === "LIMIT_FILE_COUNT"
+              ? "Upload no more than four verification documents."
+              : error.code === "LIMIT_UNEXPECTED_FILE"
+                ? "Upload only one file for each supported verification document."
+                : "Verification documents must be valid PDF, JPG, PNG, or WebP files with matching file extensions.";
         return res.status(400).json({
           success: false,
-          message: error.message || "Document upload failed.",
+            message,
         });
       }
       next();
@@ -138,6 +185,25 @@ router.post(
     let transactionSucceeded = false;
 
     try {
+      for (const file of Object.values(files).flat()) {
+        let buffer;
+        try {
+          buffer = await fs.promises.readFile(file.path);
+        } catch {
+          deleteUploadedFiles(files);
+          return res.status(400).json({
+            success: false,
+            message: "A verification document could not be validated.",
+          });
+        }
+
+        const validation = validateAgencyDocumentContent(file, buffer);
+        if (validation.error) {
+          deleteUploadedFiles(files);
+          return res.status(400).json({ success: false, message: validation.error });
+        }
+      }
+
       const requiredFiles = [
         "businessRegistration",
         "migrationLicense",
@@ -156,15 +222,25 @@ router.post(
 
       const body = req.body || {};
 
-      const companyName = String(body.companyName || "").trim();
-      const ownerName = String(body.ownerName || "").trim();
-      const email = String(body.email || "").trim().toLowerCase();
-      const password = String(body.password || "");
-      const phone = String(body.phone || "").trim();
-      const address = String(body.address || "").trim();
-      const city = String(body.city || "").trim();
-      const website = String(body.website || "").trim();
-      const country = String(body.country || "Sri Lanka").trim();
+      if (["role", "status", "verificationStatus", "userId", "id"].some((field) =>
+        Object.prototype.hasOwnProperty.call(body, field)
+      )) {
+        deleteUploadedFiles(files);
+        return res.status(400).json({
+          success: false,
+          message: "Account role and application status are assigned by FuturePath.",
+        });
+      }
+
+      const companyName = trimmedString(body.companyName);
+      const ownerName = trimmedString(body.ownerName);
+      const email = trimmedString(body.email).toLowerCase();
+      const password = typeof body.password === "string" ? body.password : "";
+      const phone = trimmedString(body.phone);
+      const address = trimmedString(body.address);
+      const city = trimmedString(body.city);
+      const website = trimmedString(body.website);
+      const country = trimmedString(body.country);
 
       let services;
       let operatingCountries;
@@ -187,12 +263,39 @@ router.post(
         !password ||
         !phone ||
         !address ||
-        !city
+        !city ||
+        !country
       ) {
         deleteUploadedFiles(files);
         return res.status(400).json({
           success: false,
           message: "Complete all required agency and account fields.",
+        });
+      }
+
+      const textFields = [companyName, ownerName, phone, address, city, country, website];
+      if (textFields.some(containsControlCharacters)) {
+        deleteUploadedFiles(files);
+        return res.status(400).json({
+          success: false,
+          message: "Remove invalid control characters from the agency details.",
+        });
+      }
+
+      if (
+        companyName.length > 160 ||
+        ownerName.length > 120 ||
+        email.length > 254 ||
+        phone.length > 40 ||
+        address.length > 500 ||
+        city.length > 100 ||
+        country.length > 120 ||
+        website.length > 2048
+      ) {
+        deleteUploadedFiles(files);
+        return res.status(400).json({
+          success: false,
+          message: "One or more agency details exceed the allowed length.",
         });
       }
 
@@ -204,6 +307,24 @@ router.post(
         });
       }
 
+      const phoneValidation = normalizeAgencyPhone(phone);
+      if (phoneValidation.error) {
+        deleteUploadedFiles(files);
+        return res.status(400).json({
+          success: false,
+          message: phoneValidation.error,
+        });
+      }
+
+      const websiteValidation = normalizeAgencyWebsite(website);
+      if (websiteValidation.error) {
+        deleteUploadedFiles(files);
+        return res.status(400).json({
+          success: false,
+          message: websiteValidation.error,
+        });
+      }
+
       if (password.length < 8) {
         deleteUploadedFiles(files);
         return res.status(400).json({
@@ -212,18 +333,33 @@ router.post(
         });
       }
 
-      if (
-        !Array.isArray(services) ||
-        !Array.isArray(operatingCountries) ||
-        services.length === 0 ||
-        operatingCountries.length === 0
-      ) {
+      const serviceValidation = normalizeAgencyServices(services);
+      if (serviceValidation.error) {
         deleteUploadedFiles(files);
         return res.status(400).json({
           success: false,
-          message: "Select at least one service and one operating country.",
+          message: serviceValidation.error,
         });
       }
+
+      const activeCountries = await prisma.country.findMany({
+        where: { status: "ACTIVE" },
+        select: { name: true },
+      });
+      const headquartersCountry = normalizeActiveAgencyCountry(country, activeCountries);
+      const operatingCountryValidation = normalizeActiveAgencyCountries(
+        operatingCountries,
+        activeCountries
+      );
+      if (headquartersCountry.error || operatingCountryValidation.error) {
+        deleteUploadedFiles(files);
+        return res.status(400).json({
+          success: false,
+          message: headquartersCountry.error || operatingCountryValidation.error,
+        });
+      }
+      services = serviceValidation.value;
+      operatingCountries = operatingCountryValidation.value;
 
       if (!process.env.JWT_SECRET) {
         throw new Error("JWT_SECRET is missing in backend/.env");
@@ -259,10 +395,10 @@ router.post(
             name: companyName,
             ownerName,
             description: `Services: ${services.join(", ")}`,
-            website: website || null,
-            phone,
+            website: websiteValidation.value,
+            phone: phoneValidation.value,
             address: `${address}, ${city}`,
-            country,
+            country: headquartersCountry.value,
             services,
             operatingCountries,
             businessRegistrationUrl: fileUrl(
@@ -410,6 +546,146 @@ router.get("/mine", requireAuth, async (req, res) => {
 });
 
 // ---------------------------------------------------------
+// GET /api/agency/profile
+// Current agency reads its own editable and protected profile fields.
+// ---------------------------------------------------------
+router.get("/profile", requireAuth, async (req, res) => {
+  if (req.user.role !== "AGENCY") {
+    return res.status(403).json({
+      success: false,
+      message: "Agency account access required.",
+    });
+  }
+
+  try {
+    const agency = await prisma.agency.findUnique({
+      where: { userId: req.user.id },
+      select: AGENCY_PROFILE_SELECT,
+    });
+
+    if (!agency) {
+      return res.status(404).json({
+        success: false,
+        message: "No agency profile is linked to this account.",
+      });
+    }
+
+    return res.json({ success: true, profile: safeAgencyProfile(agency) });
+  } catch (error) {
+    console.error("Agency profile read error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Could not load the agency profile.",
+    });
+  }
+});
+
+// ---------------------------------------------------------
+// PATCH /api/agency/profile
+// Only approved agencies may update explicitly permitted fields.
+// Ownership and approval status are both checked by the database update.
+// ---------------------------------------------------------
+router.patch("/profile", requireAuth, async (req, res) => {
+  if (req.user.role !== "AGENCY") {
+    return res.status(403).json({
+      success: false,
+      message: "Agency account access required.",
+    });
+  }
+
+  try {
+    const currentAgency = await prisma.agency.findUnique({
+      where: { userId: req.user.id },
+      select: { id: true, verificationStatus: true },
+    });
+
+    if (!currentAgency) {
+      return res.status(404).json({
+        success: false,
+        message: "No agency profile is linked to this account.",
+      });
+    }
+
+    if (!canEditAgencyProfile(currentAgency.verificationStatus)) {
+      return res.status(403).json({
+        success: false,
+        message: "Only approved agencies can edit profile details.",
+      });
+    }
+
+    const activeCountries = Object.hasOwn(req.body || {}, "operatingCountries")
+      ? await prisma.country.findMany({
+          where: { status: "ACTIVE" },
+          select: { name: true },
+        })
+      : [];
+    const validation = validateAgencyProfilePatch(req.body, activeCountries);
+    if (validation.error) {
+      return res.status(400).json({
+        success: false,
+        message: validation.error,
+      });
+    }
+
+    const updateResult = await prisma.agency.updateMany({
+      where: {
+        id: currentAgency.id,
+        userId: req.user.id,
+        verificationStatus: "APPROVED",
+      },
+      data: validation.data,
+    });
+
+    if (updateResult.count !== 1) {
+      const latestAgency = await prisma.agency.findUnique({
+        where: { userId: req.user.id },
+        select: { verificationStatus: true },
+      });
+      if (!latestAgency) {
+        return res.status(404).json({
+          success: false,
+          message: "No agency profile is linked to this account.",
+        });
+      }
+      if (!canEditAgencyProfile(latestAgency.verificationStatus)) {
+        return res.status(403).json({
+          success: false,
+          message: "Only approved agencies can edit profile details.",
+        });
+      }
+      return res.status(409).json({
+        success: false,
+        message: "The profile changed while saving. Reload and try again.",
+      });
+    }
+
+    const updatedAgency = await prisma.agency.findUnique({
+      where: { userId: req.user.id },
+      select: AGENCY_PROFILE_SELECT,
+    });
+
+    if (!updatedAgency) {
+      return res.status(404).json({
+        success: false,
+        message: "No agency profile is linked to this account.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Agency profile updated successfully.",
+      profile: safeAgencyProfile(updatedAgency),
+    });
+  } catch (error) {
+    console.error("Agency profile update error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Could not update the agency profile.",
+    });
+  }
+});
+
+// ---------------------------------------------------------
 // GET /api/agency/admin/list
 // Administrator lists applications.
 // Optional query: ?status=PENDING, APPROVED, REJECTED, or ALL
@@ -451,111 +727,9 @@ router.get("/admin/list", requireAuth, requireAdmin, async (req, res) => {
 
 // ---------------------------------------------------------
 // GET /api/agency/admin/:id/documents/:type
-// Secure document viewing: administrators only.
+// Private verification document viewing: administrators only.
 // ---------------------------------------------------------
-router.get(
-  "/admin/:id/documents/:type",
-  requireAuth,
-  requireAdmin,
-  async (req, res) => {
-    try {
-      const field = DOCUMENT_TYPES[req.params.type];
-
-      if (!field) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid document type.",
-        });
-      }
-
-      const agency = await prisma.agency.findUnique({
-        where: { id: req.params.id },
-        select: {
-          id: true,
-          businessRegistrationUrl: true,
-          migrationLicenseUrl: true,
-          governmentCertificateUrl: true,
-          officePhotoUrl: true,
-        },
-      });
-
-      if (!agency) {
-        return res.status(404).json({
-          success: false,
-          message: "Agency application not found.",
-        });
-      }
-
-      const storedUrl = agency[field];
-
-      if (!storedUrl) {
-        return res.status(404).json({
-          success: false,
-          message: "This document has not been uploaded.",
-        });
-      }
-
-      // The stored URL is expected to point to a generated filename.
-      // Never accept an arbitrary filesystem path from the request.
-      const filename = path.basename(
-        String(storedUrl).split(/[\\/]/).pop()
-      );
-
-      const filePath = path.resolve(uploadDir, filename);
-
-      if (path.dirname(filePath) !== uploadDir) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid document path.",
-        });
-      }
-
-      if (!fs.existsSync(filePath)) {
-        return res.status(404).json({
-          success: false,
-          message: "Document file not found on the server.",
-        });
-      }
-
-      const extension = path.extname(filename).toLowerCase();
-      const mimeTypes = {
-        ".pdf": "application/pdf",
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".png": "image/png",
-        ".webp": "image/webp",
-      };
-
-      res.setHeader(
-        "Content-Type",
-        mimeTypes[extension] || "application/octet-stream"
-      );
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.setHeader(
-        "Content-Disposition",
-        `inline; filename="${filename.replace(/["\\]/g, "_")}"`
-      );
-
-      return res.sendFile(filePath, (error) => {
-        if (error && !res.headersSent) {
-          console.error("Document delivery error:", error);
-          res.status(500).json({
-            success: false,
-            message: "Could not open the document.",
-          });
-        }
-      });
-    } catch (error) {
-      console.error("Admin document view error:", error);
-      if (!res.headersSent) {
-        return res.status(500).json({
-          success: false,
-          message: "Could not retrieve the document.",
-        });
-      }
-    }
-  }
-);
+router.use("/admin/:id/documents", adminAgencyDocumentRoutes);
 
 // ---------------------------------------------------------
 // PATCH /api/agency/admin/:id/decision
@@ -566,22 +740,11 @@ router.patch(
   requireAuth,
   requireAdmin,
   async (req, res) => {
-    const status = String(req.body?.status || "").toUpperCase();
-    const rejectionReason = String(
-      req.body?.rejectionReason || ""
-    ).trim();
-
-    if (!["APPROVED", "REJECTED"].includes(status)) {
+    const decision = validateAgencyDecisionPayload(req.body);
+    if (decision.error) {
       return res.status(400).json({
         success: false,
-        message: "Status must be APPROVED or REJECTED.",
-      });
-    }
-
-    if (status === "REJECTED" && !rejectionReason) {
-      return res.status(400).json({
-        success: false,
-        message: "Provide a reason when rejecting an application.",
+        message: decision.error,
       });
     }
 
@@ -601,9 +764,8 @@ router.patch(
       const agency = await prisma.agency.update({
         where: { id: req.params.id },
         data: {
-          verificationStatus: status,
-          rejectionReason:
-            status === "REJECTED" ? rejectionReason : null,
+          verificationStatus: decision.status,
+          rejectionReason: decision.rejectionReason,
           reviewedAt: new Date(),
           reviewedBy: req.user.id,
         },
@@ -617,7 +779,7 @@ router.patch(
 
       return res.json({
         success: true,
-        message: `Agency ${status.toLowerCase()} successfully.`,
+        message: `Agency ${decision.status.toLowerCase()} successfully.`,
         agency,
       });
     } catch (error) {

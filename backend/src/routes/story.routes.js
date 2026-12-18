@@ -113,6 +113,15 @@ router.post("/", requireAuth, async (req, res) => {
         userId: req.user.id,
         status: "PENDING",
       },
+      select: {
+        id: true,
+        authorName: true,
+        destination: true,
+        journeyType: true,
+        content: true,
+        status: true,
+        createdAt: true,
+      },
     });
 
     return res.status(201).json({

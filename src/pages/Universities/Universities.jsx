@@ -1,280 +1,710 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Search, ArrowRight, Sparkles, GitCompare, Plus } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  ExternalLink,
+  GitCompare,
+  GraduationCap,
+  MapPin,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react'
+import {
+  formatUniversityTuition,
+  getUniversityInitials,
+  requestUniversityData,
+} from './universityApi'
 
-/* ══════════════════════════════════════
-   DATA
-══════════════════════════════════════ */
-const UNIVERSITIES = [
-  { id: 1,  code: 'UN', name: 'UNSW Sydney',              country: 'Australia',     flag: '🇦🇺', qs: 19,  tuition: '$32,000',  ielts: '6.5+', color: '#2563EB' },
-  { id: 2,  code: 'UT', name: 'University of Toronto',    country: 'Canada',        flag: '🇨🇦', qs: 21,  tuition: '$45,000',  ielts: '6.5+', color: '#B91C1C' },
-  { id: 3,  code: 'UM', name: 'University of Melbourne',  country: 'Australia',     flag: '🇦🇺', qs: 33,  tuition: '$34,500',  ielts: '6.5+', color: '#3730A3' },
-  { id: 4,  code: 'UE', name: 'University of Edinburgh',  country: 'UK',            flag: '🇬🇧', qs: 22,  tuition: '£26,000',  ielts: '6.5+', color: '#C2680C' },
-  { id: 5,  code: 'MO', name: 'Monash University',        country: 'Australia',     flag: '🇦🇺', qs: 42,  tuition: '$31,000',  ielts: '6.5+', color: '#1E3A8A' },
-  { id: 6,  code: 'MC', name: 'McGill University',        country: 'Canada',        flag: '🇨🇦', qs: 46,  tuition: '$42,000',  ielts: '6.5+', color: '#BE123C' },
-  { id: 7,  code: 'MA', name: 'University of Manchester', country: 'UK',            flag: '🇬🇧', qs: 28,  tuition: '£25,000',  ielts: '6.5+', color: '#7C3AED' },
-  { id: 8,  code: 'TU', name: 'TU Munich',                country: 'Germany',       flag: '🇩🇪', qs: 37,  tuition: '€0',       ielts: '6.5+', color: '#15803D' },
-  { id: 9,  code: 'UA', name: 'University of Auckland',   country: 'New Zealand',   flag: '🇳🇿', qs: 68,  tuition: '$38,000',  ielts: '6.5+', color: '#0E7490' },
-  { id: 10, code: 'DC', name: 'Dublin City University',   country: 'Ireland',       flag: '🇮🇪', qs: 251, tuition: '€16,000',  ielts: '6.5+', color: '#1D4ED8' },
-  { id: 11, code: 'LU', name: 'Leiden University',        country: 'Netherlands',   flag: '🇳🇱', qs: 128, tuition: '€18,000',  ielts: '6.5+', color: '#4338CA' },
-  { id: 12, code: 'NU', name: 'NUS Singapore',             country: 'Singapore',     flag: '🇸🇬', qs: 8,   tuition: '$24,000',  ielts: '6.5+', color: '#C2410C' },
-]
+const PAGE_SIZE = 12
 
-const TOP_PICKS = [
-  { flag: '🇦🇺', country: 'Australia', count: 142 },
-  { flag: '🇨🇦', country: 'Canada',    count: 98  },
-  { flag: '🇬🇧', country: 'UK',         count: 115 },
-  { flag: '🇺🇸', country: 'USA',        count: 210 },
-]
-
-const POPULAR_FIELDS = [
-  { label: 'Cyber Security', bg: '#EBF7F1', text: '#0D5C3A' },
-  { label: 'Nursing',        bg: '#ECFDF5', text: '#047857' },
-  { label: 'Data Science',   bg: '#FFF7ED', text: '#C2410C' },
-  { label: 'MBA',            bg: '#F3F4F6', text: '#374151' },
-  { label: 'Psychology',     bg: '#FEF2F2', text: '#B91C1C' },
-]
-
-const COUNTRIES = ['Country', 'Australia', 'Canada', 'United Kingdom', 'Germany', 'New Zealand', 'Ireland', 'Netherlands', 'Singapore']
-const FIELDS     = ['Field of Study', 'Cyber Security', 'Computer Science', 'Business Management', 'Nursing', 'Engineering', 'Data Science']
-const RANKINGS    = ['Ranking', 'Top 50', 'Top 100', 'Top 200', 'Top 500']
-
-/* ══════════════════════════════════════
-   COMPONENT
-══════════════════════════════════════ */
-export default function Universities() {
-  const navigate = useNavigate()
-  const [search,    setSearch]    = useState('')
-  const [country,   setCountry]   = useState('Country')
-  const [field,     setField]     = useState('Field of Study')
-  const [ranking,   setRanking]   = useState('Ranking')
-  const [visible,   setVisible]   = useState(12)
-
-  const filtered = UNIVERSITIES.filter(u => {
-    const matchSearch  = search === '' || u.name.toLowerCase().includes(search.toLowerCase()) || u.country.toLowerCase().includes(search.toLowerCase())
-    const matchCountry = country === 'Country' || u.country === country
-    return matchSearch && matchCountry
+function makeQuery(values) {
+  const params = new URLSearchParams()
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== '' && value !== null && value !== undefined) params.set(key, String(value))
   })
+  return params.toString()
+}
 
-  const shown = filtered.slice(0, visible)
+function UniversitySkeleton() {
+  return (
+    <article className="animate-pulse overflow-hidden rounded-2xl border border-gray-200 bg-white" aria-hidden="true">
+      <div className="h-24 bg-gray-100" />
+      <div className="space-y-3 p-5">
+        <div className="h-4 w-1/3 rounded bg-gray-100" />
+        <div className="h-5 w-4/5 rounded bg-gray-100" />
+        <div className="h-4 w-2/3 rounded bg-gray-100" />
+        <div className="h-8 w-full rounded bg-gray-100" />
+      </div>
+    </article>
+  )
+}
+
+function ErrorPanel({ title, message, onRetry }) {
+  return (
+    <div className="rounded-2xl border border-red-200 bg-white p-8 text-center" role="alert">
+      <h2 className="font-semibold text-gray-900">{title}</h2>
+      <p className="mt-2 text-sm text-gray-500">{message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-4 rounded-lg bg-[#0D5C3A] px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90"
+      >
+        Retry
+      </button>
+    </div>
+  )
+}
+
+function RankingLabel({ university }) {
+  if (university.ranking == null) return <span>Ranking not listed</span>
+  return (
+    <span>
+      #{university.ranking}
+      {university.rankingSource ? ` · ${university.rankingSource}` : ''}
+      {university.rankingYear ? ` ${university.rankingYear}` : ''}
+    </span>
+  )
+}
+
+function UniversityCard({ university, country }) {
+  const fields = Array.isArray(university.fieldsOfStudy) ? university.fieldsOfStudy : []
 
   return (
-    <div style={{ backgroundColor: '#F0F7F4' }} className="min-h-screen">
+    <article className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-gray-100 bg-white transition-shadow hover:shadow-lg">
+      <div className="flex h-24 items-center justify-center bg-[#0D5C3A]">
+        <span className="text-3xl font-bold tracking-wide text-white opacity-90">
+          {getUniversityInitials(university.name)}
+        </span>
+      </div>
+      <div className="min-w-0 p-5">
+        <div className="mb-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex min-w-0 max-w-full items-start gap-1.5 text-xs text-gray-500">
+            <MapPin size={13} className="mt-0.5 shrink-0" />
+            {country?.flag && <span aria-hidden="true">{country.flag}</span>}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{university.country?.name || country?.name || 'Country not listed'}</span>
+          </span>
+          <span className="max-w-full whitespace-normal break-words rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 [overflow-wrap:anywhere]">
+            <RankingLabel university={university} />
+          </span>
+        </div>
 
-      {/* ── HEADER ── */}
-      <div className="bg-white border-b border-gray-200 px-8 pt-7 pb-5">
-        <h1 className="text-2xl font-bold mb-0.5" style={{ color: '#0D5C3A' }}>
-          Explore Universities
-        </h1>
-        <p className="text-sm text-gray-400 mb-5">
-          Search 3,800+ universities across 40+ countries
-        </p>
+        <h2 className="mb-3 min-w-0 max-w-full whitespace-normal break-words text-base font-bold leading-snug text-gray-900 [overflow-wrap:anywhere]">{university.name}</h2>
 
-        {/* Filter row */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-[260px]">
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="University name or city"
-              className="w-full pl-10 pr-3 py-2.5 text-sm border border-gray-200 rounded-lg bg-white outline-none focus:border-green-700 transition-colors"
-            />
+        <dl className="space-y-2 text-xs">
+          <div className="flex items-start justify-between gap-3">
+            <dt className="shrink-0 text-gray-400">Tuition range</dt>
+            <dd className="min-w-0 max-w-full text-right font-semibold text-gray-700 [overflow-wrap:anywhere]">{formatUniversityTuition(university)}</dd>
           </div>
-
-          <div className="relative">
-            <select value={country} onChange={e => setCountry(e.target.value)}
-              className="appearance-none text-sm border border-gray-200 rounded-lg bg-white pl-3 pr-8 py-2.5 outline-none cursor-pointer min-w-[140px]">
-              {COUNTRIES.map(c => <option key={c}>{c}</option>)}
-            </select>
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400 text-xs">▾</span>
+          <div className="flex items-start justify-between gap-3">
+            <dt className="shrink-0 text-gray-400">English requirement</dt>
+            <dd className="min-w-0 max-w-full text-right font-semibold text-gray-700 [overflow-wrap:anywhere]">
+              {university.englishRequirement || (university.ieltsOverallMin != null ? `IELTS ${university.ieltsOverallMin} minimum` : 'Not listed')}
+            </dd>
           </div>
+        </dl>
 
-          <div className="relative">
-            <select value={field} onChange={e => setField(e.target.value)}
-              className="appearance-none text-sm border border-gray-200 rounded-lg bg-white pl-3 pr-8 py-2.5 outline-none cursor-pointer min-w-[150px]">
-              {FIELDS.map(f => <option key={f}>{f}</option>)}
-            </select>
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400 text-xs">▾</span>
+        {fields.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-1.5">
+            {fields.slice(0, 3).map((field) => (
+              <span key={field} className="min-w-0 max-w-full whitespace-normal break-words rounded-md bg-[#EBF7F1] px-2 py-1 text-xs font-medium text-[#0D5C3A] [overflow-wrap:anywhere]">
+                {field}
+              </span>
+            ))}
+            {fields.length > 3 && <span className="px-1 py-1 text-xs text-gray-400">+{fields.length - 3}</span>}
           </div>
+        )}
 
-          <div className="relative">
-            <select value={ranking} onChange={e => setRanking(e.target.value)}
-              className="appearance-none text-sm border border-gray-200 rounded-lg bg-white pl-3 pr-8 py-2.5 outline-none cursor-pointer min-w-[120px]">
-              {RANKINGS.map(r => <option key={r}>{r}</option>)}
-            </select>
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-gray-400 text-xs">▾</span>
-          </div>
-
-          <button
-            className="flex items-center justify-center w-10 h-10 rounded-lg text-white flex-shrink-0 hover:opacity-90 transition-opacity"
-            style={{ backgroundColor: '#0D5C3A' }}
+        <div className="mt-4 flex min-w-0 items-center justify-between gap-3 border-t border-gray-100 pt-4">
+          {university.website ? (
+            <a
+              href={university.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs font-semibold text-gray-500 hover:text-gray-900"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <ExternalLink size={13} /> Official website
+            </a>
+          ) : <span className="text-xs text-gray-400">Website not listed</span>}
+          <Link
+            to={`/universities/${encodeURIComponent(university.id)}`}
+            className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-[#0D5C3A] hover:opacity-80"
           >
-            <Search size={16} />
-          </button>
+            Details <ArrowRight size={14} />
+          </Link>
         </div>
       </div>
+    </article>
+  )
+}
 
-      {/* ── MAIN ── */}
-      <div className="max-w-7xl mx-auto px-8 py-6 flex gap-6">
+function FilterInput({ label, value, onChange, placeholder, type = 'text', min, max }) {
+  return (
+    <label className="block min-w-0 flex-1">
+      <span className="sr-only">{label}</span>
+      <input
+        type={type}
+        min={min}
+        max={max}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition-colors focus:border-green-700"
+      />
+    </label>
+  )
+}
 
-        {/* LEFT: grid */}
-        <div className="flex-1 min-w-0">
-          <div className="grid grid-cols-3 gap-5">
-            {shown.map(u => (
-              <div key={u.id}
-                onClick={() => navigate(`/universities/${u.id}`)}
-                className="bg-white rounded-2xl overflow-hidden border border-gray-100 cursor-pointer transition-all duration-200 hover:shadow-lg hover:-translate-y-0.5"
-                style={{ borderColor: '#F3F4F6' }}
-              >
-                {/* Color banner */}
-                <div
-                  className="h-24 flex items-center justify-center"
-                  style={{ backgroundColor: u.color }}
-                >
-                  <span className="text-white font-bold text-3xl tracking-wide opacity-90">
-                    {u.code}
-                  </span>
-                </div>
+function FilterSelect({ label, value, onChange, children, disabled = false }) {
+  return (
+    <label className="block min-w-0 flex-1">
+      <span className="sr-only">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        aria-label={label}
+        className="min-w-0 max-w-full w-full appearance-none rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition-colors focus:border-green-700 disabled:cursor-wait disabled:bg-gray-50 disabled:text-gray-400"
+      >
+        {children}
+      </select>
+    </label>
+  )
+}
 
-                {/* Info */}
-                <div className="p-4">
-                  {/* Country + QS rank */}
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs text-gray-500 flex items-center gap-1.5">
-                      <span>{u.flag}</span> {u.country}
-                    </span>
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full"
-                      style={{ backgroundColor: '#EFF6FF', color: '#1D4ED8' }}>
-                      QS #{u.qs}
-                    </span>
-                  </div>
+export default function Universities() {
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [field, setField] = useState('')
+  const [debouncedField, setDebouncedField] = useState('')
+  const [countryId, setCountryId] = useState(searchParams.get('countryId') || '')
+  const [minRanking, setMinRanking] = useState('')
+  const [maxRanking, setMaxRanking] = useState('')
+  const [sortBy, setSortBy] = useState('ranking')
+  const [page, setPage] = useState(1)
+  const [universities, setUniversities] = useState([])
+  const [pagination, setPagination] = useState({ total: 0, totalPages: 0 })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [retryList, setRetryList] = useState(0)
+  const [countries, setCountries] = useState([])
+  const [countriesLoading, setCountriesLoading] = useState(true)
+  const [countriesError, setCountriesError] = useState('')
+  const [retryCountries, setRetryCountries] = useState(0)
 
-                  {/* Name */}
-                  <h3 className="text-sm font-bold text-gray-900 mb-2.5 leading-snug">
-                    {u.name}
-                  </h3>
+  const rankingError = (minRanking && (!Number.isInteger(Number(minRanking)) || Number(minRanking) < 1))
+    ? 'Minimum ranking must be a positive whole number.'
+    : (maxRanking && (!Number.isInteger(Number(maxRanking)) || Number(maxRanking) < 1))
+      ? 'Maximum ranking must be a positive whole number.'
+      : (minRanking && maxRanking && Number(minRanking) > Number(maxRanking))
+        ? 'Minimum ranking cannot exceed maximum ranking.'
+        : ''
 
-                  {/* Tuition row */}
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-gray-400">Tuition</span>
-                    <span className="font-semibold text-gray-700">From {u.tuition}/yr</span>
-                  </div>
-                  {/* IELTS row */}
-                  <div className="flex items-center justify-between text-xs mb-3">
-                    <span className="text-gray-400">IELTS</span>
-                    <span className="font-semibold text-gray-700">{u.ielts} Overall</span>
-                  </div>
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
 
-                  {/* Pills */}
-                  <div className="flex gap-1.5 mb-3">
-                    <span className="text-xs font-bold px-2 py-1 rounded-md"
-                      style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>
-                      WORK RIGHTS
-                    </span>
-                    <span className="text-xs font-bold px-2 py-1 rounded-md"
-                      style={{ backgroundColor: '#FCE7F3', color: '#BE185D' }}>
-                      POST-STUDY
-                    </span>
-                  </div>
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedField(field.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [field])
 
-                  {/* View details */}
-                  <button
-                    className="flex items-center gap-1 text-sm font-semibold transition-colors hover:opacity-80"
-                    style={{ color: '#0D5C3A' }}
-                  >
-                    View details <ArrowRight size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadCountries() {
+      setCountriesLoading(true)
+      setCountriesError('')
+      try {
+        const body = await requestUniversityData('/api/countries', { signal: controller.signal })
+        if (!controller.signal.aborted) setCountries(Array.isArray(body?.countries) ? body.countries : [])
+      } catch (requestError) {
+        if (!controller.signal.aborted && requestError.name !== 'AbortError') {
+          setCountriesError('Country filters could not be loaded.')
+        }
+      } finally {
+        if (!controller.signal.aborted) setCountriesLoading(false)
+      }
+    }
+
+    void loadCountries()
+    return () => controller.abort()
+  }, [retryCountries])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    if (rankingError) return () => controller.abort()
+
+    const params = makeQuery({
+      page,
+      pageSize: PAGE_SIZE,
+      q: debouncedSearch,
+      countryId,
+      field: debouncedField,
+      minRanking,
+      maxRanking,
+      sortBy,
+    })
+
+    async function loadUniversities() {
+      setLoading(true)
+      setError('')
+      try {
+        const body = await requestUniversityData('/api/universities?' + params, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        setUniversities(Array.isArray(body?.universities) ? body.universities : [])
+        setPagination(body?.pagination || { total: 0, totalPages: 0 })
+      } catch (requestError) {
+        if (!controller.signal.aborted && requestError.name !== 'AbortError') {
+          setError(requestError.message)
+          setUniversities([])
+          setPagination({ total: 0, totalPages: 0 })
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+
+    void loadUniversities()
+    return () => controller.abort()
+  }, [page, debouncedSearch, countryId, debouncedField, minRanking, maxRanking, rankingError, sortBy, retryList])
+
+  const countryById = useMemo(() => new Map(countries.map((country) => [country.id, country])), [countries])
+  const fieldsOnPage = useMemo(() => [...new Set(universities.flatMap((university) => (
+    Array.isArray(university.fieldsOfStudy) ? university.fieldsOfStudy : []
+  )))].sort((first, second) => first.localeCompare(second)), [universities])
+  const totalPages = Math.max(1, Number(pagination.totalPages) || 0)
+  const rangeStart = pagination.total ? (page - 1) * PAGE_SIZE + 1 : 0
+  const rangeEnd = Math.min(page * PAGE_SIZE, pagination.total || 0)
+  const activeFilters = [
+    debouncedSearch && `Search: ${debouncedSearch}`,
+    countryById.get(countryId)?.name,
+    debouncedField && `Field: ${debouncedField}`,
+    minRanking && `Rank from ${minRanking}`,
+    maxRanking && `Rank up to ${maxRanking}`,
+  ].filter(Boolean)
+
+  function clearFilters() {
+    setSearch('')
+    setDebouncedSearch('')
+    setField('')
+    setDebouncedField('')
+    setCountryId('')
+    setMinRanking('')
+    setMaxRanking('')
+    setSortBy('ranking')
+    setPage(1)
+    setSearchParams({}, { replace: true })
+  }
+
+  function setFilter(setter, value) {
+    setter(value)
+    setPage(1)
+  }
+
+  function changeCountry(value) {
+    setCountryId(value)
+    setPage(1)
+    const nextParams = new URLSearchParams(searchParams)
+    if (value) nextParams.set('countryId', value)
+    else nextParams.delete('countryId')
+    setSearchParams(nextParams, { replace: true })
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F0F7F4]">
+      <header className="border-b border-gray-200 bg-white px-5 pb-5 pt-7 sm:px-8">
+        <div className="mx-auto max-w-7xl">
+          <h1 className="mb-1 text-2xl font-bold text-[#0D5C3A]">Explore Universities</h1>
+          <p className="mb-5 text-xs font-bold uppercase tracking-widest text-gray-400">
+            Explore published university records in active countries
+          </p>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.6fr)_repeat(5,minmax(115px,1fr))]">
+            <label className="relative block min-w-0">
+              <span className="sr-only">Search universities by name</span>
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                value={search}
+                onChange={(event) => { setSearch(event.target.value); setPage(1) }}
+                placeholder="Search university name..."
+                aria-label="Search universities by name"
+                className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-800 outline-none transition-colors focus:border-green-700"
+              />
+            </label>
+
+            <FilterSelect label="Filter by country" value={countryId} onChange={changeCountry} disabled={countriesLoading}>
+              <option value="">All countries</option>
+              {countries.map((country) => <option key={country.id} value={country.id}>{country.name}</option>)}
+            </FilterSelect>
+            <FilterInput
+              label="Filter by exact field of study"
+              value={field}
+              onChange={(value) => { setField(value); setPage(1) }}
+              placeholder="Field of study (exact match)"
+            />
+            <FilterInput label="Minimum ranking" value={minRanking} onChange={(value) => setFilter(setMinRanking, value)} placeholder="Min rank" type="number" min="1" />
+            <FilterInput label="Maximum ranking" value={maxRanking} onChange={(value) => setFilter(setMaxRanking, value)} placeholder="Max rank" type="number" min="1" />
+            <FilterSelect label="Sort universities" value={sortBy} onChange={(value) => setFilter(setSortBy, value)}>
+              <option value="ranking">Ranking</option>
+              <option value="name">Name</option>
+              <option value="recent">Recently updated</option>
+            </FilterSelect>
           </div>
 
-          {/* Load more */}
-          {visible < filtered.length && (
-            <div className="flex justify-center mt-8">
-              <button
-                onClick={() => setVisible(v => v + 6)}
-                className="flex items-center gap-2 text-sm font-semibold px-6 py-3 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-50 transition-colors bg-white"
-              >
-                Load more universities
-                <span className="text-gray-400">▾</span>
+          {countriesError && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">
+              <span>{countriesError} The country filter may be unavailable.</span>
+              <button type="button" onClick={() => setRetryCountries((count) => count + 1)} className="font-semibold underline">Retry countries</button>
+            </div>
+          )}
+
+          {activeFilters.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-3">
+              {activeFilters.map((filter) => (
+                <span key={filter} className="inline-flex min-w-0 max-w-full whitespace-normal break-words rounded-full bg-[#EBF7F1] px-3 py-1.5 text-xs font-semibold text-[#0D5C3A] [overflow-wrap:anywhere]">{filter}</span>
+              ))}
+              <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 text-xs text-gray-500 underline hover:text-gray-800">
+                <X size={12} /> Clear filters
               </button>
             </div>
           )}
         </div>
+      </header>
 
-        {/* RIGHT SIDEBAR */}
-        <div className="w-64 flex-shrink-0 flex flex-col gap-4">
+      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-5 py-6 sm:px-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
+        <section className="min-w-0" aria-label="University results">
+          <p className="mb-4 text-sm text-gray-500" aria-live="polite">
+            {loading ? 'Loading universities…' : <>Showing <span className="font-bold text-gray-900">{rangeStart}–{rangeEnd}</span> of <span className="font-bold text-gray-900">{pagination.total || 0}</span> universities</>}
+          </p>
 
-          {/* Top picks by country */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-5">
-            <div className="text-sm font-bold text-gray-900 mb-3">Top picks by country</div>
-            {TOP_PICKS.map(p => (
-              <button key={p.country}
-                onClick={() => setCountry(p.country)}
-                className="flex items-center justify-between w-full py-2 group">
-                <span className="text-sm text-gray-700 flex items-center gap-2">
-                  <span>{p.flag}</span> {p.country}
-                </span>
-                <span className="text-sm font-semibold text-gray-400">{p.count}</span>
-              </button>
-            ))}
-          </div>
-
-          {/* Popular fields */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-5">
-            <div className="text-sm font-bold text-gray-900 mb-3">Popular fields</div>
-            <div className="flex flex-wrap gap-2">
-              {POPULAR_FIELDS.map(f => (
-                <button key={f.label}
-                  className="text-xs font-semibold px-3 py-1.5 rounded-full transition-opacity hover:opacity-80"
-                  style={{ backgroundColor: f.bg, color: f.text }}
-                >
-                  {f.label}
-                </button>
+          {rankingError ? (
+            <div className="rounded-2xl border border-amber-200 bg-white p-8 text-center" role="alert">
+              <h2 className="font-semibold text-gray-900">Check the ranking range</h2>
+              <p className="mt-2 text-sm text-gray-500">{rankingError}</p>
+            </div>
+          ) : error ? (
+            <ErrorPanel title="Universities could not be loaded" message={error} onRetry={() => setRetryList((count) => count + 1)} />
+          ) : loading ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Loading universities" role="status">
+              <UniversitySkeleton /><UniversitySkeleton /><UniversitySkeleton />
+            </div>
+          ) : universities.length === 0 ? (
+            <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center sm:p-16">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EBF7F1] text-[#0D5C3A]"><Search size={21} /></div>
+              <h2 className="font-semibold text-gray-900">No universities found</h2>
+              <p className="mb-4 mt-1 text-sm text-gray-500">Try changing your search or filters.</p>
+              <button type="button" onClick={clearFilters} className="rounded-lg bg-[#0D5C3A] px-5 py-2 text-sm font-semibold text-white hover:opacity-90">Clear filters</button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {universities.map((university) => (
+                <UniversityCard
+                  key={university.id}
+                  university={university}
+                  country={countryById.get(university.countryId)}
+                />
               ))}
             </div>
-          </div>
+          )}
 
-          {/* Eligibility CTA */}
-          <div className="rounded-2xl p-5" style={{ backgroundColor: '#0D5C3A' }}>
-            <Sparkles size={20} color="#fff" className="mb-2" />
-            <div className="text-white font-bold text-sm mb-1.5 leading-snug">
-              Find your best university match
+          {!error && !loading && pagination.total > 0 && (
+            <nav className="mt-5 flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3" aria-label="University pages">
+              <button type="button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={page <= 1} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
+              <span className="text-sm text-gray-500">Page {page} of {totalPages}</span>
+              <button type="button" onClick={() => setPage((current) => Math.min(totalPages, current + 1))} disabled={page >= totalPages} className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40">Next</button>
+            </nav>
+          )}
+        </section>
+
+        <aside className="flex min-w-0 flex-col gap-4">
+          <section className="min-w-0 max-w-full rounded-2xl border border-gray-200 bg-white p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <MapPin size={16} className="text-[#0D5C3A]" />
+              <h2 className="text-sm font-bold text-gray-900">Browse countries</h2>
             </div>
-            <div className="text-xs mb-4 leading-relaxed" style={{ color: '#A8DFC4' }}>
-              Our AI-powered eligibility checker analyzes your profile in seconds.
+            {countries.length > 0 ? (
+              <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+                {countries.slice(0, 8).map((country) => (
+                  <button key={country.id} type="button" onClick={() => setFilter(setCountryId, country.id)} className="min-w-0 max-w-full whitespace-normal break-words rounded-full border border-gray-200 px-3 py-1.5 text-left text-xs text-gray-600 hover:border-green-700 hover:text-[#0D5C3A] [overflow-wrap:anywhere]">
+                    {country.flag ? `${country.flag} ` : ''}{country.name}
+                  </button>
+                ))}
+              </div>
+            ) : <p className="text-xs leading-5 text-gray-500">Active destinations will appear here when available.</p>}
+          </section>
+
+          <section className="rounded-2xl border border-gray-200 bg-white p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <BookOpen size={16} className="text-[#0D5C3A]" />
+              <h2 className="text-sm font-bold text-gray-900">Fields in these results</h2>
             </div>
-            <button
-              onClick={() => navigate('/eligibility')}
-              className="w-full bg-white font-bold text-xs py-2.5 rounded-lg hover:bg-gray-50 transition-colors"
-              style={{ color: '#0D5C3A' }}
-            >
-              Check Eligibility
+            {fieldsOnPage.length > 0 ? (
+              <div className="flex min-w-0 max-w-full flex-wrap gap-2">
+                {fieldsOnPage.slice(0, 12).map((item) => (
+                  <button key={item} type="button" onClick={() => { setField(item); setPage(1) }} className="min-w-0 max-w-full whitespace-normal break-words rounded-full bg-[#EBF7F1] px-3 py-1.5 text-left text-xs font-semibold text-[#0D5C3A] hover:opacity-80 [overflow-wrap:anywhere]">
+                    {item}
+                  </button>
+                ))}
+              </div>
+            ) : <p className="text-xs leading-5 text-gray-500">Fields will appear here as they are provided in published university records.</p>}
+          </section>
+
+          <section className="rounded-2xl p-5 text-center" style={{ backgroundColor: '#0D5C3A' }}>
+            <Sparkles size={19} className="mx-auto mb-2 text-white" />
+            <div className="mb-2 text-sm font-bold leading-snug text-white">Find your best university match</div>
+            <p className="mb-4 text-xs leading-relaxed text-[#A8DFC4]">Use the eligibility checker to review your study options.</p>
+            <button type="button" onClick={() => navigate('/eligibility')} className="w-full rounded-lg bg-white py-2.5 text-xs font-bold text-[#0D5C3A] hover:bg-gray-50">Check eligibility</button>
+          </section>
+
+          <section className="rounded-2xl border border-gray-200 bg-white p-5">
+            <div className="mb-2 flex items-center gap-2">
+              <GitCompare size={15} className="text-[#0D5C3A]" />
+              <h2 className="text-sm font-bold text-gray-900">Compare destinations</h2>
+            </div>
+            <p className="mb-3 text-xs leading-relaxed text-gray-400">Compare country information side by side.</p>
+            <button type="button" onClick={() => navigate('/compare')} className="w-full rounded-xl border-2 border-dashed border-gray-200 py-4 text-xs font-medium text-gray-500 transition-colors hover:border-gray-300 hover:text-gray-700">
+              Open country comparison
             </button>
-          </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+  )
+}
 
-          {/* Compare tool */}
-          <div className="bg-white rounded-2xl border border-gray-200 p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <GitCompare size={15} style={{ color: '#0D5C3A' }} />
-              <span className="text-sm font-bold text-gray-900">Compare tool</span>
-            </div>
-            <p className="text-xs text-gray-400 leading-relaxed mb-3">
-              Add up to 4 universities to see side-by-side comparison.
-            </p>
-            <button
-              onClick={() => navigate('/compare')}
-              className="w-full border-2 border-dashed border-gray-200 rounded-xl py-5 flex flex-col items-center gap-1.5 text-gray-400 hover:border-gray-300 hover:text-gray-500 transition-colors"
-            >
-              <Plus size={18} />
-              <span className="text-xs font-medium">Select university</span>
-            </button>
-          </div>
+function DetailRow({ label, value }) {
+  if (value === null || value === undefined || value === '') return null
+  return (
+    <div className="grid gap-1 border-b border-gray-100 py-3 last:border-0 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+      <dt className="text-sm text-gray-500">{label}</dt>
+      <dd className="break-words text-sm font-semibold text-gray-900">{value}</dd>
+    </div>
+  )
+}
 
+function UniversityDetailSkeleton() {
+  return (
+    <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8" role="status" aria-label="Loading university details">
+      <div className="animate-pulse rounded-2xl border border-gray-200 bg-white p-6 sm:p-8">
+        <div className="h-4 w-28 rounded bg-gray-100" />
+        <div className="mt-6 h-8 max-w-lg rounded bg-gray-100" />
+        <div className="mt-3 h-4 max-w-sm rounded bg-gray-100" />
+        <div className="mt-8 h-40 rounded-xl bg-gray-100" />
+      </div>
+    </main>
+  )
+}
+
+function RelatedCourseSkeleton() {
+  return <div className="h-20 animate-pulse rounded-xl bg-gray-100" aria-hidden="true" />
+}
+
+export function UniversityDetail() {
+  const { id } = useParams()
+  const [retry, setRetry] = useState(0)
+  const [retryCourses, setRetryCourses] = useState(0)
+  const detailKey = `${id}:${retry}`
+  const [detailResult, setDetailResult] = useState({ key: '', status: 'loading', university: null, error: null })
+  const detailIsCurrent = detailResult.key === detailKey
+  const detailLoading = !detailIsCurrent || detailResult.status === 'loading'
+  const university = detailIsCurrent && detailResult.status === 'success' ? detailResult.university : null
+  const courseKey = `${id}:${retryCourses}`
+  const [courseResult, setCourseResult] = useState({ key: '', status: 'loading', courses: [], error: null })
+  const coursesAreCurrent = courseResult.key === courseKey
+  const universityId = university?.id
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadUniversity() {
+      try {
+        const body = await requestUniversityData(`/api/universities/${encodeURIComponent(id)}`, { signal: controller.signal })
+        if (!controller.signal.aborted) {
+          setDetailResult({ key: detailKey, status: 'success', university: body?.university || null, error: null })
+        }
+      } catch (requestError) {
+        if (!controller.signal.aborted && requestError.name !== 'AbortError') {
+          setDetailResult({ key: detailKey, status: 'error', university: null, error: requestError })
+        }
+      }
+    }
+
+    void loadUniversity()
+    return () => controller.abort()
+  }, [id, retry, detailKey])
+
+  useEffect(() => {
+    if (!universityId || detailResult.key !== detailKey) return undefined
+    const controller = new AbortController()
+    const params = new URLSearchParams({ universityId, page: '1', pageSize: '12' })
+
+    async function loadRelatedCourses() {
+      try {
+        const body = await requestUniversityData('/api/courses?' + params.toString(), { signal: controller.signal })
+        if (!controller.signal.aborted) {
+          setCourseResult({ key: courseKey, status: 'success', courses: Array.isArray(body?.courses) ? body.courses : [], error: null })
+        }
+      } catch (requestError) {
+        if (!controller.signal.aborted && requestError.name !== 'AbortError') {
+          setCourseResult({ key: courseKey, status: 'error', courses: [], error: requestError })
+        }
+      }
+    }
+
+    void loadRelatedCourses()
+    return () => controller.abort()
+  }, [universityId, detailResult.key, detailKey, courseKey])
+
+  if (detailLoading) return <UniversityDetailSkeleton />
+
+  if (detailResult.status === 'error' || !university) {
+    const notFound = detailResult.error?.status === 404 || (!detailResult.error && !university)
+    return (
+      <main className="min-h-[60vh] bg-[#F0F7F4] px-5 py-14 sm:px-8">
+        <section className="mx-auto max-w-3xl rounded-2xl border border-gray-200 bg-white p-8 text-center sm:p-12" role={notFound ? 'status' : 'alert'}>
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#EBF7F1] text-[#0D5C3A]"><GraduationCap size={24} /></div>
+          <h1 className="text-xl font-bold text-gray-900">{notFound ? 'University not found' : 'University details could not be loaded'}</h1>
+          <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-gray-500">
+            {notFound ? 'This university is not publicly available. It may have been unpublished or its country may no longer be active.' : detailResult.error?.message}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {!notFound && <button type="button" onClick={() => setRetry((count) => count + 1)} className="rounded-lg bg-[#0D5C3A] px-5 py-2.5 text-sm font-semibold text-white hover:opacity-90">Retry</button>}
+            <Link to="/universities" className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-5 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"><ArrowLeft size={15} /> Browse universities</Link>
+          </div>
+        </section>
+      </main>
+    )
+  }
+
+  const ranking = university.ranking == null ? 'Not listed' : `#${university.ranking}`
+  const tuition = formatUniversityTuition(university)
+  const relatedCourses = coursesAreCurrent && courseResult.status === 'success' ? courseResult.courses : []
+  const relatedCoursesLoading = !coursesAreCurrent || courseResult.status === 'loading'
+  const relatedCoursesError = coursesAreCurrent && courseResult.status === 'error'
+
+  return (
+    <div className="min-h-screen bg-[#F0F7F4]">
+      <div className="border-b border-gray-100 bg-white">
+        <div className="mx-auto flex max-w-6xl items-center gap-2 px-5 py-3 text-sm text-gray-500 sm:px-8">
+          <Link to="/universities" className="hover:text-gray-900">Universities</Link>
+          <span aria-hidden="true">/</span>
+          <span className="truncate font-semibold text-gray-800">{university.name}</span>
         </div>
       </div>
+
+      <main className="mx-auto max-w-6xl px-5 py-6 sm:px-8 sm:py-8">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <section className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white">
+            <div className="flex min-h-32 items-center justify-center bg-[#0D5C3A] sm:min-h-40">
+              <span className="text-4xl font-bold tracking-wide text-white">{getUniversityInitials(university.name)}</span>
+            </div>
+            <div className="p-5 sm:p-8">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="inline-flex items-center gap-1.5 text-sm text-gray-500">
+                    <MapPin size={14} />
+                    {university.country?.name || 'Country not listed'}
+                    {university.country?.code ? ` (${university.country.code})` : ''}
+                  </p>
+                  <h1 className="mt-1 break-words text-2xl font-bold text-gray-900 sm:text-3xl">{university.name}</h1>
+                </div>
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-bold text-blue-700">{ranking}</span>
+              </div>
+
+              <dl className="mt-7">
+                <DetailRow label="Country" value={university.country?.name || 'Not listed'} />
+                {university.country?.code && <DetailRow label="Country code" value={university.country.code} />}
+                <DetailRow label="Ranking" value={ranking} />
+                <DetailRow label="Ranking source" value={university.rankingSource || 'Not listed'} />
+                <DetailRow label="Ranking year" value={university.rankingYear ?? 'Not listed'} />
+                <DetailRow label="Tuition range" value={tuition} />
+                <DetailRow label="IELTS overall minimum" value={university.ieltsOverallMin == null ? 'Not listed' : university.ieltsOverallMin} />
+                <DetailRow label="English requirements" value={university.englishRequirement || 'Not listed'} />
+                {university.website && (
+                  <div className="grid gap-1 border-b border-gray-100 py-3 last:border-0 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+                    <dt className="text-sm text-gray-500">Official website</dt>
+                    <dd className="break-words text-sm font-semibold">
+                      <a href={university.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[#0D5C3A] underline underline-offset-2 hover:opacity-80">
+                        {university.website} <ExternalLink size={13} />
+                      </a>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {Array.isArray(university.fieldsOfStudy) && university.fieldsOfStudy.length > 0 && (
+                <section className="mt-6 border-t border-gray-100 pt-5">
+                  <h2 className="mb-3 text-base font-bold text-gray-900">Fields of study</h2>
+                  <div className="flex flex-wrap gap-2">
+                    {university.fieldsOfStudy.map((field) => <span key={field} className="rounded-full bg-[#EBF7F1] px-3 py-1.5 text-xs font-semibold text-[#0D5C3A]">{field}</span>)}
+                  </div>
+                </section>
+              )}
+
+              <section className="mt-6 border-t border-gray-100 pt-5">
+                <h2 className="mb-2 text-base font-bold text-gray-900">About</h2>
+                {university.description ? (
+                  <p className="whitespace-pre-line break-words text-sm leading-6 text-gray-600">{university.description}</p>
+                ) : <p className="text-sm text-gray-500">A description was not provided for this university.</p>}
+              </section>
+
+              <section className="mt-6 border-t border-gray-100 pt-5">
+                <div className="mb-3 flex items-center gap-2">
+                  <BookOpen size={17} className="text-[#0D5C3A]" />
+                  <h2 className="text-base font-bold text-gray-900">Published courses</h2>
+                </div>
+                {relatedCoursesError ? (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-4" role="alert">
+                    <p className="text-sm text-red-800">Related courses could not be loaded.</p>
+                    <button type="button" onClick={() => setRetryCourses((count) => count + 1)} className="mt-2 text-sm font-semibold text-red-900 underline">Retry</button>
+                  </div>
+                ) : relatedCoursesLoading ? (
+                  <div className="grid gap-2 sm:grid-cols-2" role="status" aria-label="Loading related courses"><RelatedCourseSkeleton /><RelatedCourseSkeleton /></div>
+                ) : relatedCourses.length > 0 ? (
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {relatedCourses.map((course) => (
+                      <li key={course.id}>
+                        <Link to={`/courses/${encodeURIComponent(course.id)}`} className="block rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 transition-colors hover:border-green-700 hover:bg-[#F6FBF8]">
+                          <span className="block text-sm font-semibold text-gray-800">{course.title}</span>
+                          <span className="mt-1 block text-xs text-gray-500">{[course.subject, course.category].filter(Boolean).join(' · ')}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-sm text-gray-500">No published courses are associated with this university.</p>}
+              </section>
+
+              <div className="mt-7 flex flex-wrap gap-3 border-t border-gray-100 pt-5">
+                <Link to="/universities" className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-5 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50"><ArrowLeft size={15} /> All universities</Link>
+              </div>
+            </div>
+          </section>
+
+          <aside className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+            <h2 className="mb-4 text-base font-bold text-gray-900">University summary</h2>
+            <dl>
+              <DetailRow label="Country" value={university.country?.name || 'Not listed'} />
+              <DetailRow label="Ranking" value={ranking} />
+              <DetailRow label="Tuition range" value={tuition} />
+              <DetailRow label="IELTS minimum" value={university.ieltsOverallMin ?? 'Not listed'} />
+            </dl>
+            {university.website && (
+              <a href={university.website} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0D5C3A] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90">
+                Official website <ExternalLink size={14} />
+              </a>
+            )}
+            <p className="mt-4 text-xs leading-5 text-gray-400">Details are displayed as provided in the published university record.</p>
+          </aside>
+        </div>
+      </main>
     </div>
   )
 }

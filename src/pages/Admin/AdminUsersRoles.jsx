@@ -16,9 +16,6 @@ import {
   CheckCircle2,
   XCircle,
   X,
-  Users,
-  Pencil,
-  Mail,
 } from 'lucide-react'
 
 const INITIAL_ADMINS = [

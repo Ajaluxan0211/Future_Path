@@ -1,79 +1,66 @@
 import { Link } from 'react-router-dom'
-import { Globe, Mail } from 'lucide-react'
+
+const FOOTER_GROUPS = [
+  {
+    title: 'Explore',
+    links: [
+      { to: '/countries', label: 'Destinations' },
+      { to: '/courses', label: 'Courses' },
+      { to: '/universities', label: 'Universities' },
+      { to: '/visas', label: 'Visa information' },
+    ],
+  },
+  {
+    title: 'Resources',
+    links: [
+      { to: '/scholarships', label: 'Scholarships' },
+      { to: '/agencies', label: 'Agencies' },
+      { to: '/eligibility', label: 'Eligibility checker' },
+      { to: '/compare', label: 'Country comparison' },
+    ],
+  },
+  {
+    title: 'Community',
+    links: [
+      { to: '/stories', label: 'Stories' },
+      { to: '/report', label: 'Report a concern' },
+      { to: '/login', label: 'Log in' },
+      { to: '/register', label: 'Create an account' },
+    ],
+  },
+]
 
 export default function Footer() {
   return (
-    <footer className="bg-gray-900 text-gray-400 pt-14 pb-6">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="grid grid-cols-4 gap-10 mb-12">
-
-          {/* Brand */}
-          <div>
-            <div className="text-white font-bold text-xl mb-3">Agency</div>
-            <p className="text-sm text-gray-500 leading-relaxed mb-5">
-              The ultimate destination for Sri Lankans seeking truthful guidance on
-              international opportunities.
+    <footer className="bg-gray-900 pb-6 pt-12 text-gray-400 sm:pt-14">
+      <div className="mx-auto max-w-6xl px-5 sm:px-6">
+        <div className="mb-10 grid min-w-0 grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4 lg:gap-10">
+          <div className="min-w-0">
+            <div className="mb-3 text-xl font-bold text-white">FuturePath</div>
+            <p className="mb-5 break-words text-sm leading-relaxed text-gray-400 [overflow-wrap:anywhere]">
+              Browse public information about international study and travel options.
             </p>
-            <div className="flex gap-3">
-              <Globe size={17} className="text-gray-500 hover:text-white cursor-pointer transition-colors" />
-              <Mail  size={17} className="text-gray-500 hover:text-white cursor-pointer transition-colors" />
-            </div>
           </div>
 
-          {/* Navigation */}
-          <div>
-            <div className="text-xs uppercase tracking-widest font-semibold text-gray-400 mb-5">Navigation</div>
-            {[
-              { to: '/countries',    label: 'Destinations'     },
-              { to: '/universities', label: 'University Finder' },
-              { to: '/agencies',     label: 'Verified Agencies' },
-              { to: '/scholarships', label: 'Scholarships'      },
-            ].map(({ to, label }) => (
-              <Link key={label} to={to}
-                className="block text-sm py-1.5 text-gray-400 hover:text-white transition-colors">
-                {label}
-              </Link>
-            ))}
-          </div>
-
-          {/* Resources */}
-          <div>
-            <div className="text-xs uppercase tracking-widest font-semibold text-gray-400 mb-5">Resources</div>
-            {[
-              { to: '/visas',       label: 'Visa Guide'        },
-              { to: '/eligibility', label: 'IELTS Preparation' },
-              { to: '/report',      label: 'Fraud Prevention'  },
-              { to: '/',            label: 'Contact Support'   },
-            ].map(({ to, label }) => (
-              <Link key={label} to={to}
-                className="block text-sm py-1.5 text-gray-400 hover:text-white transition-colors">
-                {label}
-              </Link>
-            ))}
-          </div>
-
-          {/* Legal */}
-          <div>
-            <div className="text-xs uppercase tracking-widest font-semibold text-gray-400 mb-5">Legal</div>
-            {['Privacy Policy', 'Terms of Service', 'Cookie Policy'].map(label => (
-              <span key={label}
-                className="block text-sm py-1.5 text-gray-400 hover:text-white cursor-pointer transition-colors">
-                {label}
-              </span>
-            ))}
-          </div>
+          {FOOTER_GROUPS.map((group) => (
+            <nav key={group.title} aria-label={group.title} className="min-w-0">
+              <h2 className="mb-4 text-xs font-semibold uppercase tracking-widest text-gray-300">{group.title}</h2>
+              <ul className="space-y-1">
+                {group.links.map(({ to, label }) => (
+                  <li key={to}>
+                    <Link to={to} className="inline-block max-w-full whitespace-normal break-words py-1 text-sm text-gray-400 transition-colors hover:text-white [overflow-wrap:anywhere]">
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))}
         </div>
 
-        {/* Bottom bar */}
-        <div className="border-t border-gray-800 pt-5 flex justify-between items-center">
-          <p className="text-xs text-gray-600">
-            © 2024 Agency. All rights reserved. Your expert companion for global mobility.
-          </p>
-          <div className="flex gap-6 text-xs text-gray-500">
-            {['Privacy Policy', 'Terms of Service', 'Fraud Prevention'].map(l => (
-              <span key={l} className="hover:text-white cursor-pointer transition-colors">{l}</span>
-            ))}
-          </div>
+        <div className="flex min-w-0 flex-col gap-3 border-t border-gray-800 pt-5 text-xs text-gray-500 sm:flex-row sm:items-center sm:justify-between">
+          <p className="break-words [overflow-wrap:anywhere]">© {new Date().getFullYear()} FuturePath.</p>
+          <p>Privacy, terms and cookie policy pages are not available yet.</p>
         </div>
       </div>
     </footer>

@@ -8,6 +8,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { registrationRateLimit } from "../middleware/rateLimit.js";
 
 const router = Router();
 
@@ -15,13 +16,6 @@ const router = Router();
 // current working directory.
 const uploadDir = path.resolve("uploads/agency-documents");
 fs.mkdirSync(uploadDir, { recursive: true });
-
-const DOCUMENT_FIELDS = {
-  businessRegistration: "businessRegistrationUrl",
-  migrationLicense: "migrationLicenseUrl",
-  governmentCertificate: "governmentCertificateUrl",
-  officePhoto: "officePhotoUrl",
-};
 
 const DOCUMENT_TYPES = {
   businessRegistration: "businessRegistrationUrl",
@@ -126,6 +120,7 @@ function safeAgency(agency) {
 // ---------------------------------------------------------
 router.post(
   "/register",
+  registrationRateLimit,
   (req, res, next) => {
     agencyDocuments(req, res, (error) => {
       if (error) {
@@ -291,7 +286,7 @@ router.post(
       const token = jwt.sign(
         { userId: user.id },
         process.env.JWT_SECRET,
-        { expiresIn: "1d" }
+        { expiresIn: "1d", algorithm: "HS256" }
       );
 
       res.cookie("token", token, {
@@ -378,6 +373,13 @@ router.get("/public", async (_req, res) => {
 // Current logged-in agency checks its application status.
 // ---------------------------------------------------------
 router.get("/mine", requireAuth, async (req, res) => {
+  if (req.user.role !== "AGENCY") {
+    return res.status(403).json({
+      success: false,
+      message: "Agency account access required.",
+    });
+  }
+
   try {
     const agency = await prisma.agency.findUnique({
       where: { userId: req.user.id },

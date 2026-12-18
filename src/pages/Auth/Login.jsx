@@ -8,8 +8,10 @@ import {
   Building2,
   ShieldCheck,
 } from "lucide-react";
+import API_BASE_URL from "../../config/api";
+import useAuth from "../../auth/useAuth";
 
-const API_URL = "http://localhost:5000/api";
+const API_URL = `${API_BASE_URL}/api`;
 
 const roles = [
   { id: "student", label: "Student", icon: GraduationCap },
@@ -17,9 +19,40 @@ const roles = [
   { id: "admin", label: "Admin", icon: ShieldCheck },
 ];
 
+function getSafeStudentDestination(from) {
+  const candidate = typeof from === "string"
+    ? from
+    : from?.pathname
+      ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+      : "";
+
+  if (!candidate.startsWith("/") || candidate.startsWith("//")) {
+    return "/student/dashboard";
+  }
+
+  try {
+    const destination = new URL(candidate, window.location.origin);
+    const destinationPath = destination.pathname.toLowerCase();
+    if (
+      destination.origin !== window.location.origin ||
+      /^\/(admin|agency)(\/|$)/.test(destinationPath) ||
+      destinationPath === "/login" ||
+      destinationPath === "/register" ||
+      destinationPath.startsWith("/register/") ||
+      destinationPath === "/admin-register"
+    ) {
+      return "/student/dashboard";
+    }
+    return `${destination.pathname}${destination.search}${destination.hash}`;
+  } catch {
+    return "/student/dashboard";
+  }
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { setAuthenticatedUser } = useAuth();
 
   const [role, setRole] = useState("student");
   const [email, setEmail] = useState(location.state?.email || "");
@@ -72,7 +105,7 @@ export default function Login() {
         );
       }
 
-      if (!response.ok) {
+      if (!response.ok || data.success !== true) {
         throw new Error(data.message || "Login failed.");
       }
 
@@ -92,13 +125,14 @@ export default function Login() {
         throw new Error("A student account is required.");
       }
 
-      // The backend has authenticated the account.
+      setAuthenticatedUser(data.user);
+
       if (role === "admin") {
         navigate("/admin", { replace: true });
       } else if (role === "agency") {
-        navigate("/agency/dashboard", { replace: true });
+        navigate("/agency/application-status", { replace: true });
       } else {
-        navigate("/", { replace: true });
+        navigate(getSafeStudentDestination(location.state?.from), { replace: true });
       }
     } catch (err) {
       setError(

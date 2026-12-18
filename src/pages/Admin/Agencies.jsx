@@ -15,7 +15,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Flag,
   Eye,
   Phone,
   Globe,

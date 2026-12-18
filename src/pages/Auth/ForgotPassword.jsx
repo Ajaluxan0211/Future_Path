@@ -1,17 +1,8 @@
 
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, Mail } from 'lucide-react'
 
 export default function ForgotPassword() {
-  const [email, setEmail] = useState('')
-  const [submitted, setSubmitted] = useState(false)
-
-  const handleSubmit = (event) => {
-    event.preventDefault()
-    setSubmitted(true)
-  }
-
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#F0F7F4] px-4 py-10">
       <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-10">
@@ -29,37 +20,11 @@ export default function ForgotPassword() {
         </h1>
 
         <p className="mt-2 text-sm leading-6 text-slate-500">
-          Enter your email address to start the password reset process.
+          Secure password recovery is not available yet. This page will not collect your email or send a reset message.
         </p>
-
-        {submitted ? (
-          <p className="mt-6 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800">
-            Form submitted. Connect your authentication service to send a real password reset email.
-          </p>
-        ) : (
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            <label htmlFor="reset-email" className="block text-xs font-bold uppercase tracking-wide text-slate-500">
-              Email Address
-            </label>
-
-            <input
-              id="reset-email"
-              type="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              className="h-12 w-full rounded-xl border border-slate-200 px-4 text-sm outline-none focus:border-[#075C36] focus:ring-2 focus:ring-[#075C36]/10"
-            />
-
-            <button
-              type="submit"
-              className="h-12 w-full rounded-xl bg-[#0B603A] text-sm font-bold text-white hover:bg-[#084A2D]"
-            >
-              Reset Password
-            </button>
-          </form>
-        )}
+        <p className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900" role="status">
+          No reset request has been submitted and no reset email has been sent. Return to sign in when ready.
+        </p>
       </section>
     </main>
   )

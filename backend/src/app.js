@@ -2,29 +2,51 @@
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import process from "node:process";
 
 import prisma from "./lib/prisma.js";
 import { requireAuth, requireAdmin } from "./middleware/auth.js";
+import { createCsrfProtection } from "./middleware/csrf.js";
 import authRoutes from "./routes/auth.routes.js";
 import agencyRoutes from "./routes/agency.routes.js";
 import reviewRoutes from './routes/review.routes.js'
 import scamReportRoutes from "./routes/scamReport.routes.js";
 import storyRoutes from "./routes/story.routes.js";
+import countryRoutes from "./routes/country.routes.js";
+import { courseRoutes, adminCourseRoutes } from "./routes/course.routes.js";
+import { universityRoutes, adminUniversityRoutes } from "./routes/university.routes.js";
+import { visaRoutes, adminVisaRoutes } from "./routes/visa.routes.js";
+import { scholarshipRoutes, adminScholarshipRoutes } from "./routes/scholarship.routes.js";
+import { agencyEnquiryRoutes, adminAgencyEnquiryRoutes } from "./routes/agencyEnquiry.routes.js";
+import adminDashboardRoutes from "./routes/adminDashboard.routes.js";
+import studentRoutes from "./routes/student.routes.js";
 
 const app = express();
+
+const rawFrontendOrigins = process.env.FRONTEND_URL
+  ?.split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const configuredFrontendOrigins = rawFrontendOrigins?.filter((origin) => origin !== "*");
+const allowedFrontendOrigins = configuredFrontendOrigins?.length
+  ? configuredFrontendOrigins
+  : rawFrontendOrigins?.includes("*")
+    ? []
+    : ["http://localhost:5173"];
 
 // --------------------------------------------------
 // Middleware
 // --------------------------------------------------
 app.use(
   cors({
-    origin: "http://localhost:5173",
+    origin: allowedFrontendOrigins,
     credentials: true,
   })
 );
 
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
+app.use(createCsrfProtection(allowedFrontendOrigins));
 
 // --------------------------------------------------
 // Home route
@@ -46,12 +68,27 @@ app.use("/api/agency", agencyRoutes);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/scam-reports", scamReportRoutes);
 app.use("/api/stories", storyRoutes);
+app.use("/api/countries", countryRoutes);
+app.use("/api/courses", courseRoutes);
+app.use("/api/universities", universityRoutes);
+app.use("/api/visas", visaRoutes);
+app.use("/api/scholarships", scholarshipRoutes);
+app.use("/api/agencies", agencyEnquiryRoutes);
+app.use("/api/student", studentRoutes);
+
+// Catalog and enquiry administration remains protected by the existing auth middleware.
+app.use("/api/admin/courses", adminCourseRoutes);
+app.use("/api/admin/universities", adminUniversityRoutes);
+app.use("/api/admin/visas", adminVisaRoutes);
+app.use("/api/admin/scholarships", adminScholarshipRoutes);
+app.use("/api/admin/enquiries", adminAgencyEnquiryRoutes);
+app.use("/api/admin/dashboard", adminDashboardRoutes);
 
 // --------------------------------------------------
 // Database connection test
 // GET http://localhost:5000/api/db-check
 // --------------------------------------------------
-app.get("/api/db-check", async (_req, res) => {
+app.get("/api/db-check", requireAuth, requireAdmin, async (_req, res) => {
   try {
     const users = await prisma.user.count();
     const agencies = await prisma.agency.count();
@@ -172,6 +209,7 @@ app.use("/api", (req, res) => {
 // General error handler
 // --------------------------------------------------
 app.use((error, _req, res, _next) => {
+  void _next;
   console.error("Unhandled backend error:", error);
 
   if (res.headersSent) {

@@ -1,719 +1,384 @@
-
 import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
-  Search,
-  PlusCircle,
-  Camera,
-  ArrowLeft,
   ArrowRight,
-  X,
-  LoaderCircle,
+  ChevronLeft,
+  ChevronRight,
   MapPin,
-  BookOpen,
+  RotateCw,
+  Search,
+  X,
 } from 'lucide-react'
+import {
+  formatProcessingTime,
+  formatVisaFee,
+  getActiveCountries,
+  getVisas,
+} from './visaApi'
 
-const API_URL = 'http://localhost:5000/api/stories'
+const PAGE_SIZE = 12
+const EMPTY_PAGINATION = { page: 1, pageSize: PAGE_SIZE, total: 0, totalPages: 0 }
 
-const CATEGORIES = [
-  'All Stories',
-  'Student Visa',
-  'Work Visa',
-  'Visit Visa',
-]
-
-const EMPTY_FORM = {
-  name: '',
-  country: '',
-  category: 'Student Visa',
-  story: '',
-}
-
-function getInitials(name = '') {
-  return name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((part) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase()
-}
-
-function formatStory(story) {
-  return {
-    id: story.id,
-    name: story.authorName || 'Community Member',
-    initials: getInitials(story.authorName || 'CM'),
-    country: story.destination || '',
-    category: story.journeyType || 'Student Visa',
-    quote: story.content || '',
-    createdAt: story.createdAt,
-  }
-}
-
-export default function Stories() {
-  const [stories, setStories] = useState([])
-  const [category, setCategory] = useState('All Stories')
-  const [search, setSearch] = useState('')
-  const [showForm, setShowForm] = useState(false)
-  const [page, setPage] = useState(1)
-
-  const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
-  const [success, setSuccess] = useState(false)
-
-  const [form, setForm] = useState(EMPTY_FORM)
-
-  // Load administrator-approved public stories.
-  async function fetchStories() {
-    setLoading(true)
-    setError('')
-
-    try {
-      const response = await fetch(`${API_URL}/public`, {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-        },
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Could not load stories.')
-      }
-
-      const receivedStories = Array.isArray(data.stories)
-        ? data.stories
-        : []
-
-      setStories(receivedStories.map(formatStory))
-    } catch (err) {
-      console.error('Fetch stories error:', err)
-      setError(err.message || 'Unable to load stories.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchStories()
-  }, [])
-
-  const filteredStories = useMemo(() => {
-    const term = search.trim().toLowerCase()
-
-    return stories.filter((story) => {
-      const matchesCategory =
-        category === 'All Stories' ||
-        story.category === category
-
-      const searchableText = [
-        story.name,
-        story.country,
-        story.category,
-        story.quote,
-      ]
-        .join(' ')
-        .toLowerCase()
-
-      const matchesSearch =
-        !term || searchableText.includes(term)
-
-      return matchesCategory && matchesSearch
-    })
-  }, [stories, category, search])
-
-  const pageSize = 6
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredStories.length / pageSize),
+function VisaSkeleton() {
+  return (
+    <div className="animate-pulse rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div className="mb-4 h-4 w-1/3 rounded bg-gray-200" />
+      <div className="mb-3 h-6 w-2/3 rounded bg-gray-200" />
+      <div className="mb-2 h-4 w-full rounded bg-gray-100" />
+      <div className="mb-5 h-4 w-4/5 rounded bg-gray-100" />
+      <div className="mb-5 flex gap-2"><div className="h-8 w-24 rounded-lg bg-gray-100" /><div className="h-8 w-28 rounded-lg bg-gray-100" /></div>
+      <div className="h-9 w-32 rounded-lg bg-gray-200" />
+    </div>
   )
+}
 
-  const visibleStories = filteredStories.slice(
-    (page - 1) * pageSize,
-    page * pageSize,
-  )
-
-  function changeCategory(value) {
-    setCategory(value)
-    setPage(1)
-  }
-
-  function changeSearch(value) {
-    setSearch(value)
-    setPage(1)
-  }
-
-  function openForm() {
-    setShowForm(true)
-    setSuccess(false)
-    setError('')
-  }
-
-  function closeForm() {
-    setShowForm(false)
-    setSuccess(false)
-    setError('')
-    setForm(EMPTY_FORM)
-  }
-
-  // Submit story to the backend using the HTTP-only login cookie.
-  async function handleSubmit(event) {
-    event.preventDefault()
-
-    setError('')
-    setSuccess(false)
-
-    if (
-      !form.name.trim() ||
-      !form.country.trim() ||
-      !form.story.trim()
-    ) {
-      setError('Please complete all fields.')
-      return
-    }
-
-    if (form.story.trim().length < 20) {
-      setError('Your story must contain at least 20 characters.')
-      return
-    }
-
-    setSubmitting(true)
-
-    try {
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        credentials: 'include',
-        body: JSON.stringify({
-          authorName: form.name.trim(),
-          destination: form.country.trim(),
-          journeyType: form.category,
-          content: form.story.trim(),
-        }),
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || 'Could not submit your story.',
-        )
-      }
-
-      setSuccess(true)
-      setForm(EMPTY_FORM)
-    } catch (err) {
-      console.error('Submit story error:', err)
-      setError(err.message || 'Unable to submit your story.')
-    } finally {
-      setSubmitting(false)
-    }
-  }
+function VisaCard({ visa }) {
+  const fee = formatVisaFee(visa)
+  const processing = formatProcessingTime(visa)
+  const requirements = Array.isArray(visa.requirements) ? visa.requirements : []
+  const requirementCount = requirements.filter((item) => item.kind === 'REQUIREMENT').length
+  const documentCount = requirements.filter((item) => item.kind === 'DOCUMENT').length
+  const stepCount = Array.isArray(visa.steps) ? visa.steps.length : 0
 
   return (
-    <div className="min-h-screen bg-[#F3FAF4] text-[#17211B]">
+    <article className="flex min-w-0 flex-col rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
+      <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2 text-xs font-semibold text-gray-500">
+        <span className="inline-flex min-w-0 max-w-full items-start gap-1.5 [overflow-wrap:anywhere]"><MapPin size={14} className="mt-0.5 shrink-0 text-[#0D5C3A]" /><span className="min-w-0">{visa.country?.name || 'Country not listed'}</span></span>
+        {visa.country?.code && <span className="rounded-full bg-gray-100 px-2 py-1 text-[10px] uppercase tracking-wide text-gray-600">{visa.country.code}</span>}
+      </div>
 
-      {/* Hero section */}
-      <section className="mx-auto grid max-w-5xl grid-cols-1 items-center gap-8 px-5 py-8 sm:px-6 md:grid-cols-2 md:gap-10 md:py-10">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+        <h2 className="min-w-0 max-w-full whitespace-normal break-words text-lg font-bold text-gray-900 [overflow-wrap:anywhere]">{visa.name}</h2>
+        {visa.category && <span className="min-w-0 max-w-full whitespace-normal break-words rounded-full bg-[#EBF7F1] px-2.5 py-1 text-[11px] font-semibold text-[#0D5C3A] [overflow-wrap:anywhere]">{visa.category}</span>}
+      </div>
 
-        <div>
-          <p className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-[#087653]">
-            Community verified
-          </p>
+      {visa.summary && <p className="mb-4 max-w-full whitespace-pre-line break-words text-sm leading-6 text-gray-600 [overflow-wrap:anywhere]">{visa.summary}</p>}
 
-          <h1 className="max-w-md text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
-            Voices of Verified Journeys.
-          </h1>
+      {(fee || processing) && (
+        <dl className="mb-4 grid grid-cols-1 gap-2 rounded-xl bg-[#F7FAF8] p-3 text-sm sm:grid-cols-2">
+          {fee && <div><dt className="text-xs text-gray-500">Visa fee</dt><dd className="mt-0.5 font-semibold text-gray-900">{fee}</dd></div>}
+          {processing && <div><dt className="text-xs text-gray-500">Processing time</dt><dd className="mt-0.5 font-semibold text-gray-900">{processing}</dd></div>}
+        </dl>
+      )}
 
-          <p className="mt-4 max-w-lg text-sm leading-6 text-[#526057] sm:text-base">
-            Discover experiences from individuals who have
-            navigated migration processes. Their journeys
-            offer hope, guidance, and ideas for planning
-            your own future.
-          </p>
-
-          <div className="mt-6 flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={openForm}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#087A58] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#066547]"
-            >
-              <PlusCircle size={16} />
-              Share your story
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                document
-                  .getElementById('story-list')
-                  ?.scrollIntoView({ behavior: 'smooth' })
-              }
-              className="rounded-lg border border-[#CAD6CD] px-5 py-2.5 text-sm font-medium text-[#26372D] transition hover:bg-white"
-            >
-              Browse all
-            </button>
-          </div>
-        </div>
-
-        <div className="overflow-hidden rounded-xl shadow-sm">
-          <img
-            src="https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1000&q=85"
-            alt="People sharing experiences"
-            className="h-56 w-full object-cover sm:h-72 md:h-80"
-          />
-        </div>
-      </section>
-
-      {/* Stories section */}
-      <section
-        id="story-list"
-        className="mx-auto max-w-5xl px-5 pb-16 sm:px-6"
-      >
-
-        {/* Filters and search */}
-        <div className="flex flex-col gap-4 border-b border-[#D4DED6] pb-4 md:flex-row md:items-center md:justify-between">
-
-          <div className="flex flex-wrap items-center gap-2">
-            {CATEGORIES.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => changeCategory(item)}
-                className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-                  category === item
-                    ? 'border-[#087653] bg-[#087653] text-white'
-                    : 'border-[#CAD6CD] text-[#405047] hover:bg-white'
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
-
-          <div className="relative w-full md:max-w-[270px]">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#718077]"
-            />
-
-            <input
-              type="search"
-              value={search}
-              onChange={(event) =>
-                changeSearch(event.target.value)
-              }
-              placeholder="Search destinations or stories"
-              aria-label="Search stories"
-              className="w-full rounded-lg border border-transparent bg-[#E9F0E9] py-2 pl-9 pr-3 text-sm outline-none focus:border-[#087653] focus:bg-white"
-            />
-          </div>
-        </div>
-
-        <p className="mt-4 text-xs text-[#718077]">
-          Showing {filteredStories.length}{' '}
-          {filteredStories.length === 1 ? 'story' : 'stories'}
-        </p>
-
-        {/* Loading */}
-        {loading && (
-          <div className="flex flex-col items-center py-16 text-[#087653]">
-            <LoaderCircle size={30} className="animate-spin" />
-            <p className="mt-3 text-sm text-[#718077]">
-              Loading community stories...
-            </p>
-          </div>
-        )}
-
-        {/* API error */}
-        {!loading && error && !stories.length && (
-          <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-5 text-center">
-            <p className="text-sm text-red-700">{error}</p>
-
-            <button
-              type="button"
-              onClick={fetchStories}
-              className="mt-3 rounded-lg bg-[#087653] px-4 py-2 text-sm font-semibold text-white"
-            >
-              Try again
-            </button>
-          </div>
-        )}
-
-        {/* Story cards */}
-        {!loading && !error && visibleStories.length > 0 && (
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-
-            {visibleStories.map((story) => (
-              <article
-                key={story.id}
-                className="overflow-hidden rounded-xl border border-[#E3EBE4] bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <div className="flex h-36 items-center justify-center bg-[#E8F5EC] sm:h-40">
-                  <BookOpen
-                    size={42}
-                    className="text-[#087653]"
-                  />
-                </div>
-
-                <div className="p-4">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#B4E6D2] bg-[#E8F7EF] text-xs font-bold text-[#087653]">
-                      {story.initials}
-                    </div>
-
-                    <div className="min-w-0">
-                      <h2 className="truncate text-sm font-semibold text-[#17211B]">
-                        {story.name}
-                      </h2>
-
-                      <p className="mt-0.5 flex items-center gap-1 text-xs text-[#718077]">
-                        <MapPin size={12} />
-                        {story.country}
-                      </p>
-                    </div>
-                  </div>
-
-                  <p className="mt-3 min-h-[90px] text-[13px] leading-5 text-[#536057]">
-                    &ldquo;{story.quote}&rdquo;
-                  </p>
-
-                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#EEF2EE] pt-3">
-                    {[story.country, story.category].map(
-                      (tag) => (
-                        <span
-                          key={`${story.id}-${tag}`}
-                          className="rounded bg-[#EDF2ED] px-2 py-1 text-[9px] font-semibold uppercase tracking-wide text-[#48574D]"
-                        >
-                          {tag}
-                        </span>
-                      ),
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-
-            {/* Share story card */}
-            {page === 1 &&
-              category === 'All Stories' &&
-              !search.trim() && (
-                <button
-                  type="button"
-                  onClick={openForm}
-                  className="flex min-h-[290px] flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#D4E1D6] bg-[#EEF6EF] p-6 text-center transition hover:border-[#087653] hover:bg-[#E7F3E9]"
-                >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#D9EAE0] text-[#087653]">
-                    <Camera size={22} />
-                  </div>
-
-                  <h2 className="mt-4 text-base font-semibold">
-                    Share Your Journey
-                  </h2>
-
-                  <p className="mt-2 max-w-[220px] text-xs leading-5 text-[#5E6B61]">
-                    Your experience could guide someone else's future.
-                  </p>
-
-                  <span className="mt-4 rounded-lg bg-[#087653] px-4 py-2 text-xs font-semibold text-white">
-                    Post My Story
-                  </span>
-                </button>
-              )}
-          </div>
-        )}
-
-        {/* Empty state */}
-        {!loading && !error && visibleStories.length === 0 && (
-          <div className="mt-6 rounded-xl border border-[#E0E9E1] bg-white px-5 py-14 text-center">
-            <Search
-              size={28}
-              className="mx-auto text-[#8A9A8F]"
-            />
-
-            <h2 className="mt-3 text-base font-semibold">
-              No stories found
-            </h2>
-
-            <p className="mt-1 text-sm text-[#718077]">
-              There are no approved stories matching your search.
-            </p>
-
-            <button
-              type="button"
-              onClick={() => {
-                changeCategory('All Stories')
-                changeSearch('')
-              }}
-              className="mt-4 text-sm font-semibold text-[#087653] hover:underline"
-            >
-              Clear filters
-            </button>
-          </div>
-        )}
-
-        {/* Pagination */}
-        {!loading && filteredStories.length > pageSize && (
-          <div className="mt-8 flex items-center justify-center gap-2">
-            <button
-              type="button"
-              aria-label="Previous page"
-              disabled={page === 1}
-              onClick={() =>
-                setPage((current) => Math.max(1, current - 1))
-              }
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#CAD6CD] bg-white text-[#34463A] disabled:opacity-40"
-            >
-              <ArrowLeft size={15} />
-            </button>
-
-            {Array.from(
-              { length: totalPages },
-              (_, index) => index + 1,
-            ).map((number) => (
-              <button
-                key={number}
-                type="button"
-                onClick={() => setPage(number)}
-                className={`h-9 min-w-9 rounded-lg border px-3 text-sm ${
-                  page === number
-                    ? 'border-[#087653] bg-[#087653] font-semibold text-white'
-                    : 'border-[#CAD6CD] bg-white text-[#34463A]'
-                }`}
-              >
-                {number}
-              </button>
-            ))}
-
-            <button
-              type="button"
-              aria-label="Next page"
-              disabled={page === totalPages}
-              onClick={() =>
-                setPage((current) =>
-                  Math.min(totalPages, current + 1),
-                )
-              }
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#CAD6CD] bg-white text-[#34463A] disabled:opacity-40"
-            >
-              <ArrowRight size={15} />
-            </button>
-          </div>
-        )}
-      </section>
-
-      {/* Share story modal */}
-      {showForm && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeForm()
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="share-story-title"
-            className="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
-          >
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-[#087653]">
-                  Community stories
-                </p>
-
-                <h2
-                  id="share-story-title"
-                  className="mt-1 text-xl font-bold"
-                >
-                  Share your journey
-                </h2>
-
-                <p className="mt-2 text-sm leading-5 text-[#647168]">
-                  Tell others about your experience. Avoid sharing
-                  passport numbers or other sensitive personal
-                  information.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Close form"
-                onClick={closeForm}
-                className="rounded-lg p-2 text-[#647168] hover:bg-[#EEF4EF]"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Submission success */}
-            {success ? (
-              <div className="mt-6 rounded-xl border border-[#B8E3CD] bg-[#EDF8F1] p-5">
-                <h3 className="font-semibold text-[#075C43]">
-                  Story submitted successfully!
-                </h3>
-
-                <p className="mt-2 text-sm leading-5 text-[#456252]">
-                  Your story has been sent to the administrator
-                  for review. It will become visible on the Stories
-                  page after approval.
-                </p>
-
-                <button
-                  type="button"
-                  onClick={closeForm}
-                  className="mt-4 rounded-lg bg-[#087653] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066547]"
-                >
-                  Close
-                </button>
-              </div>
-            ) : (
-              <form
-                onSubmit={handleSubmit}
-                className="mt-5 space-y-4"
-              >
-                <div>
-                  <label
-                    htmlFor="story-name"
-                    className="mb-1.5 block text-xs font-semibold"
-                  >
-                    Your name
-                  </label>
-
-                  <input
-                    id="story-name"
-                    required
-                    maxLength={80}
-                    value={form.name}
-                    onChange={(event) =>
-                      setForm({
-                        ...form,
-                        name: event.target.value,
-                      })
-                    }
-                    placeholder="Enter your name"
-                    className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="story-country"
-                      className="mb-1.5 block text-xs font-semibold"
-                    >
-                      Destination
-                    </label>
-
-                    <input
-                      id="story-country"
-                      required
-                      maxLength={100}
-                      value={form.country}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          country: event.target.value,
-                        })
-                      }
-                      placeholder="e.g. Australia"
-                      className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653]"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="story-category"
-                      className="mb-1.5 block text-xs font-semibold"
-                    >
-                      Journey type
-                    </label>
-
-                    <select
-                      id="story-category"
-                      value={form.category}
-                      onChange={(event) =>
-                        setForm({
-                          ...form,
-                          category: event.target.value,
-                        })
-                      }
-                      className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653]"
-                    >
-                      <option>Student Visa</option>
-                      <option>Work Visa</option>
-                      <option>Visit Visa</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="story-description"
-                    className="mb-1.5 block text-xs font-semibold"
-                  >
-                    Your story
-                  </label>
-
-                  <textarea
-                    id="story-description"
-                    required
-                    minLength={20}
-                    maxLength={5000}
-                    rows={5}
-                    value={form.story}
-                    onChange={(event) =>
-                      setForm({
-                        ...form,
-                        story: event.target.value,
-                      })
-                    }
-                    placeholder="Share your experience and advice..."
-                    className="w-full resize-y rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653]"
-                  />
-                </div>
-
-                {/* Error message */}
-                {error && (
-                  <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                    {error}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#087653] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#066547] disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {submitting ? (
-                    <>
-                      <LoaderCircle
-                        size={18}
-                        className="animate-spin"
-                      />
-                      Submitting...
-                    </>
-                  ) : (
-                    'Submit story for review'
-                  )}
-                </button>
-
-                <p className="text-xs leading-5 text-[#718077]">
-                  Your story will be reviewed by an administrator
-                  before it becomes visible to the public.
-                </p>
-              </form>
-            )}
-          </div>
+      {(visa.workRights || visa.postStudyWork) && (
+        <div className="mb-4 space-y-1.5 text-xs text-gray-600">
+          {visa.workRights && <p><span className="font-semibold text-gray-800">Work rights:</span> {visa.workRights}</p>}
+          {visa.postStudyWork && <p><span className="font-semibold text-gray-800">Post-study work:</span> {visa.postStudyWork}</p>}
         </div>
       )}
+
+      <p className="mt-auto border-t border-gray-100 pt-3 text-xs text-gray-500">
+        {requirementCount} requirements · {documentCount} documents · {stepCount} process steps
+      </p>
+      <Link
+        to={`/visas/${encodeURIComponent(visa.id)}`}
+        className="mt-4 inline-flex w-fit items-center gap-2 rounded-lg bg-[#0D5C3A] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#094a2e] focus:outline-none focus:ring-2 focus:ring-[#0D5C3A] focus:ring-offset-2"
+      >
+        View visa details <ArrowRight size={15} />
+      </Link>
+    </article>
+  )
+}
+
+function ErrorPanel({ title, message, onRetry }) {
+  return (
+    <div className="rounded-2xl border border-red-200 bg-white p-8 text-center" role="alert">
+      <h2 className="font-semibold text-gray-900">{title}</h2>
+      <p className="mt-2 text-sm text-gray-600">{message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0D5C3A] px-4 py-2 text-sm font-semibold text-white hover:bg-[#094a2e]"
+      >
+        <RotateCw size={14} /> Retry
+      </button>
+    </div>
+  )
+}
+
+function normalize(value) {
+  return String(value || '').trim().toLocaleLowerCase()
+}
+
+export default function Visas() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const countryParam = searchParams.get('country')?.trim() || ''
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [category, setCategory] = useState('')
+  const [debouncedCategory, setDebouncedCategory] = useState('')
+  const [page, setPage] = useState(1)
+  const [visas, setVisas] = useState([])
+  const [countries, setCountries] = useState([])
+  const [pagination, setPagination] = useState(EMPTY_PAGINATION)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [retryList, setRetryList] = useState(0)
+  const [countriesLoading, setCountriesLoading] = useState(true)
+  const [countriesError, setCountriesError] = useState('')
+  const [retryCountries, setRetryCountries] = useState(0)
+
+  const selectedCountry = useMemo(() => {
+    const requested = normalize(countryParam)
+    if (!requested) return null
+    return countries.find((country) => (
+      normalize(country.name) === requested
+      || normalize(country.id) === requested
+      || normalize(country.code) === requested
+    )) || null
+  }, [countries, countryParam])
+
+  const countryMissing = Boolean(countryParam && !countriesLoading && !countriesError && !selectedCountry)
+  const countryCannotResolve = Boolean(countryParam && !countriesLoading && countriesError)
+  const categories = useMemo(() => {
+    const values = visas.map((visa) => visa.category).filter(Boolean)
+    if (category.trim()) values.push(category.trim())
+    return [...new Set(values)].sort((first, second) => first.localeCompare(second))
+  }, [visas, category])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedCategory(category.trim()), 300)
+    return () => window.clearTimeout(timer)
+  }, [category])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadCountries() {
+      try {
+        const body = await getActiveCountries({ signal: controller.signal })
+        if (!controller.signal.aborted) {
+          setCountries(Array.isArray(body?.countries) ? body.countries : [])
+        }
+      } catch (requestError) {
+        if (!controller.signal.aborted && requestError?.name !== 'AbortError') {
+          setCountries([])
+          setCountriesError('Active countries could not be loaded. Please retry.')
+        }
+      } finally {
+        if (!controller.signal.aborted) setCountriesLoading(false)
+      }
+    }
+
+    void loadCountries()
+    return () => controller.abort()
+  }, [retryCountries])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    if ((countryParam && countriesLoading) || countryMissing || countryCannotResolve) {
+      return () => controller.abort()
+    }
+
+    const params = {
+      page,
+      pageSize: PAGE_SIZE,
+      q: debouncedSearch,
+      countryId: selectedCountry?.id || '',
+      category: debouncedCategory,
+    }
+
+    async function loadVisas() {
+      setLoading(true)
+      setError('')
+      try {
+        const body = await getVisas(params, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        setVisas(Array.isArray(body?.visas) ? body.visas : [])
+        setPagination(body?.pagination || EMPTY_PAGINATION)
+      } catch (requestError) {
+        if (!controller.signal.aborted && requestError?.name !== 'AbortError') {
+          setVisas([])
+          setPagination(EMPTY_PAGINATION)
+          setError(requestError.message)
+        }
+      } finally {
+        if (!controller.signal.aborted) setLoading(false)
+      }
+    }
+
+    void loadVisas()
+    return () => controller.abort()
+  }, [
+    countryCannotResolve,
+    countryMissing,
+    countryParam,
+    countriesLoading,
+    debouncedCategory,
+    debouncedSearch,
+    page,
+    retryList,
+    selectedCountry?.id,
+  ])
+
+  function changeCountry(countryId) {
+    const next = new URLSearchParams(searchParams)
+    const match = countries.find((country) => country.id === countryId)
+    if (match) next.set('country', match.name)
+    else next.delete('country')
+    setSearchParams(next, { replace: true })
+    setPage(1)
+  }
+
+  function clearFilters() {
+    setSearch('')
+    setDebouncedSearch('')
+    setCategory('')
+    setDebouncedCategory('')
+    setPage(1)
+    const next = new URLSearchParams(searchParams)
+    next.delete('country')
+    setSearchParams(next, { replace: true })
+  }
+
+  function retryCountryLoad() {
+    setCountriesLoading(true)
+    setCountriesError('')
+    setRetryCountries((count) => count + 1)
+  }
+
+  const hasFilters = Boolean(search.trim() || category.trim() || countryParam)
+  const listLoading = Boolean(countryParam && countriesLoading)
+    || (loading && !countryMissing && !countryCannotResolve)
+  const totalPages = Math.max(1, Number(pagination.totalPages) || 0)
+  const rangeStart = pagination.total ? (page - 1) * PAGE_SIZE + 1 : 0
+  const rangeEnd = Math.min(page * PAGE_SIZE, Number(pagination.total) || 0)
+
+  return (
+    <div className="min-h-screen bg-[#F0F7F4]">
+      <header className="border-b border-gray-200 bg-white px-5 pb-5 pt-7 sm:px-8">
+        <div className="mx-auto max-w-7xl">
+          <h1 className="mb-1 text-2xl font-bold text-[#0D5C3A]">Visa information</h1>
+          <p className="mb-5 text-xs font-bold uppercase tracking-widest text-gray-400">
+            Browse published visa records for active destinations
+          </p>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(220px,1.6fr)_repeat(2,minmax(160px,1fr))]">
+            <label className="relative block min-w-0">
+              <span className="sr-only">Search visas</span>
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                value={search}
+                onChange={(event) => { setSearch(event.target.value); setPage(1) }}
+                placeholder="Search visa name or information..."
+                aria-label="Search visas"
+                className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-800 outline-none transition-colors focus:border-green-700"
+              />
+            </label>
+
+            <label className="min-w-0">
+              <span className="sr-only">Filter by country</span>
+              <select
+                value={selectedCountry?.id || ''}
+                onChange={(event) => changeCountry(event.target.value)}
+                disabled={countriesLoading || Boolean(countriesError)}
+                aria-label="Filter by country"
+                className="min-w-0 max-w-full w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-green-700 disabled:bg-gray-50"
+              >
+                <option value="">All active countries</option>
+                {countries.map((country) => <option key={country.id} value={country.id}>{country.name}</option>)}
+              </select>
+            </label>
+
+            <label className="min-w-0">
+              <span className="sr-only">Filter by exact visa category</span>
+              <input
+                list="visa-category-options"
+                value={category}
+                onChange={(event) => { setCategory(event.target.value); setPage(1) }}
+                placeholder="Visa category..."
+                aria-label="Filter by exact visa category"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-green-700"
+              />
+              <datalist id="visa-category-options">
+                {categories.map((item) => <option key={item} value={item} />)}
+              </datalist>
+            </label>
+          </div>
+
+          {countriesError && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="alert">
+              <span>{countriesError} The country filter may be unavailable.</span>
+              <button type="button" onClick={retryCountryLoad} className="font-semibold underline">Retry countries</button>
+            </div>
+          )}
+
+          {hasFilters && (
+            <div className="flex flex-wrap items-center gap-2 pt-3">
+              {search.trim() && <span className="min-w-0 max-w-full whitespace-normal break-words rounded-full bg-[#EBF7F1] px-3 py-1.5 text-xs font-semibold text-[#0D5C3A] [overflow-wrap:anywhere]">Search: {search.trim()}</span>}
+              {selectedCountry && <span className="min-w-0 max-w-full whitespace-normal break-words rounded-full bg-[#EBF7F1] px-3 py-1.5 text-xs font-semibold text-[#0D5C3A] [overflow-wrap:anywhere]">{selectedCountry.name}</span>}
+              {countryParam && !selectedCountry && <span className="min-w-0 max-w-full whitespace-normal break-words rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 [overflow-wrap:anywhere]">Destination unavailable</span>}
+              {category.trim() && <span className="min-w-0 max-w-full whitespace-normal break-words rounded-full bg-[#EBF7F1] px-3 py-1.5 text-xs font-semibold text-[#0D5C3A] [overflow-wrap:anywhere]">Category: {category.trim()}</span>}
+              <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 text-xs text-gray-500 underline hover:text-gray-800">
+                <X size={12} /> Clear filters
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-5 py-6 sm:px-8">
+        <p className="mb-4 text-sm text-gray-500" aria-live="polite">
+          {listLoading ? 'Loading visa records…' : <>Showing <span className="font-bold text-gray-900">{rangeStart}–{rangeEnd}</span> of <span className="font-bold text-gray-900">{pagination.total || 0}</span> visa records</>}
+        </p>
+
+        {countryCannotResolve ? (
+          <ErrorPanel
+            title="Destination filter is unavailable"
+            message="Active countries could not be loaded, so this destination link cannot be applied yet."
+            onRetry={retryCountryLoad}
+          />
+        ) : countryMissing ? (
+          <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center sm:p-16">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EBF7F1] text-[#0D5C3A]"><MapPin size={21} /></div>
+            <h2 className="font-semibold text-gray-900">This destination is not available</h2>
+            <p className="mb-4 mt-1 text-sm text-gray-500">The country link does not match an active country.</p>
+            <button type="button" onClick={clearFilters} className="rounded-lg bg-[#0D5C3A] px-5 py-2 text-sm font-semibold text-white hover:bg-[#094a2e]">Show all visas</button>
+          </div>
+        ) : error ? (
+          <ErrorPanel title="Visa information could not be loaded" message={error} onRetry={() => setRetryList((count) => count + 1)} />
+        ) : listLoading ? (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Loading visa records" role="status">
+            <VisaSkeleton /><VisaSkeleton /><VisaSkeleton />
+          </div>
+        ) : visas.length === 0 ? (
+          <div className="rounded-2xl border border-gray-200 bg-white p-10 text-center sm:p-16">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#EBF7F1] text-[#0D5C3A]"><Search size={21} /></div>
+            <h2 className="font-semibold text-gray-900">No visa records found</h2>
+            <p className="mb-4 mt-1 text-sm text-gray-500">Try a different search or category, or clear your filters.</p>
+            <button type="button" onClick={clearFilters} className="rounded-lg bg-[#0D5C3A] px-5 py-2 text-sm font-semibold text-white hover:bg-[#094a2e]">Clear filters</button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="Visa results">
+            {visas.map((visa) => <VisaCard key={visa.id} visa={visa} />)}
+          </div>
+        )}
+
+        {!error && !listLoading && !countryMissing && !countryCannotResolve && pagination.total > 0 && (
+          <nav className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3" aria-label="Visa pages">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page <= 1}
+              className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+            ><ChevronLeft size={16} /> Previous</button>
+            <span className="text-sm text-gray-500">Page {page} of {totalPages}</span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              disabled={page >= totalPages}
+              className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
+            >Next <ChevronRight size={16} /></button>
+          </nav>
+        )}
+      </main>
     </div>
   )
 }

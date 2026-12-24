@@ -11,12 +11,12 @@ const options = [
   {
     title: 'Student / Professional',
     description:
-      'Looking to study, work, or travel abroad. Find verified agencies, explore visa options, and track your application.',
+      'Looking to study, work, or travel abroad. Browse published courses, scholarships, and visa information, then contact approved agencies directly.',
     icon: GraduationCap,
     iconStyle: 'bg-emerald-50 text-emerald-800',
     features: [
-      'Browse verified agencies',
-      'Track visa applications',
+      'Browse approved agency listings',
+      'Review published visa information',
       'Find scholarships & courses',
     ],
     button: 'Continue as Student',
@@ -27,13 +27,13 @@ const options = [
   {
     title: 'Agency / Consultant',
     description:
-      "Register your agency, manage client applications, and build your verified profile on FuturePath's trusted platform.",
+      'Submit agency information for administrator review. Approved listings are visible in the public agency directory.',
     icon: Building2,
     iconStyle: 'bg-slate-100 text-slate-600',
     features: [
-      'List your agency publicly',
-      'Manage client applications',
-      'Receive leads from students',
+      'Submit an agency application',
+      'Check your application status',
+      'Appear in the directory if approved',
     ],
     button: 'Continue as Agency',
     buttonStyle:

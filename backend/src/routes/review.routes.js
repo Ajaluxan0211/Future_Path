@@ -5,10 +5,6 @@ import { requireAuth } from '../middleware/auth.js'
 
 const router = Router()
 
-function getAuthenticatedUserId(req) {
-  return req.user?.id || req.user?.userId || req.user?.sub || null
-}
-
 // GET /api/reviews/agencies/:agencyId
 // Publicly retrieve reviews for one approved agency.
 router.get('/agencies/:agencyId', async (req, res) => {
@@ -81,19 +77,18 @@ router.get('/agencies/:agencyId', async (req, res) => {
 // Authenticated users can submit one review per agency.
 router.post('/agencies/:agencyId', requireAuth, async (req, res) => {
   try {
-    const userId = getAuthenticatedUserId(req)
-
-    if (!userId) {
-      return res.status(401).json({
+    if (req.user.role !== 'USER') {
+      return res.status(403).json({
         success: false,
-        message: 'Please log in to submit a review.',
+        message: 'Student account access required to submit a review.',
       })
     }
 
     const { agencyId } = req.params
-    const rating = Number(req.body.rating)
+    const body = req.body ?? {}
+    const rating = Number(body.rating)
     const comment =
-      typeof req.body.comment === 'string' ? req.body.comment.trim() : ''
+      typeof body.comment === 'string' ? body.comment.trim() : ''
 
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
       return res.status(400).json({
@@ -114,7 +109,7 @@ router.post('/agencies/:agencyId', requireAuth, async (req, res) => {
         id: agencyId,
         verificationStatus: 'APPROVED',
       },
-      select: { id: true },
+      select: { id: true, userId: true },
     })
 
     if (!agency) {
@@ -124,10 +119,17 @@ router.post('/agencies/:agencyId', requireAuth, async (req, res) => {
       })
     }
 
+    if (agency.userId === req.user.id) {
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot review your own agency.',
+      })
+    }
+
     // Confirm the user exists and hasn't already reviewed this agency.
     const existingReview = await prisma.review.findUnique({
       where: {
-        agencyId_userId: { agencyId, userId },
+        agencyId_userId: { agencyId, userId: req.user.id },
       },
       select: { id: true },
     })
@@ -143,7 +145,7 @@ router.post('/agencies/:agencyId', requireAuth, async (req, res) => {
     const review = await prisma.review.create({
       data: {
         agencyId,
-        userId,
+        userId: req.user.id,
         rating,
         comment,
       },

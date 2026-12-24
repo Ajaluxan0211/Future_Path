@@ -1,4 +1,5 @@
 
+import { useState } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
@@ -7,6 +8,7 @@ import {
   Users,
   ShieldAlert,
   Globe,
+  GitCompareArrows,
   FileText,
   BookOpen,
   GraduationCap,
@@ -16,23 +18,30 @@ import {
   Bell,
   UserCog,
   ClipboardList,
+  Inbox,
   Settings,
   LogOut,
 } from 'lucide-react'
+import useAuth from '../../auth/useAuth'
 
 const NAV_ITEMS = [
   { label: 'Dashboard', path: '/admin', icon: LayoutDashboard, end: true },
   { label: 'Agency Verification', path: '/admin/agency-verification', icon: FileCheck, badge: 12 },
   { label: 'Agencies', path: '/admin/agencies', icon: Building2 },
+  { label: 'Agency Enquiries', path: '/admin/enquiries', icon: Inbox },
   { label: 'Users', path: '/admin/users', icon: Users },
   { label: 'Scam Reports', path: '/admin/scam-reports', icon: ShieldAlert, badge: 8 },
+
+  // Country management
   { label: 'Countries', path: '/admin/countries', icon: Globe },
+  { label: 'Country Comparison', path: '/admin/country-comparison', icon: GitCompareArrows },
+
   { label: 'Visas', path: '/admin/visas', icon: FileText },
   { label: 'Courses', path: '/admin/courses', icon: BookOpen },
   { label: 'Universities', path: '/admin/universities', icon: GraduationCap },
   { label: 'Scholarships', path: '/admin/scholarships', icon: Award },
- { label: 'Success Stories', path: '/admin/stories', icon: HeartHandshake },
-{ label: 'Analytics & Reports', path: '/admin/analytics', icon: BarChart3 },
+  { label: 'Success Stories', path: '/admin/stories', icon: HeartHandshake },
+  { label: 'Analytics & Reports', path: '/admin/analytics', icon: BarChart3 },
   { label: 'Notifications', path: '/admin/notifications', icon: Bell },
   { label: 'Admin Users & Roles', path: '/admin/admin-users', icon: UserCog },
   { label: 'Audit Logs', path: '/admin/audit-logs', icon: ClipboardList },
@@ -41,11 +50,33 @@ const NAV_ITEMS = [
 
 export default function AdminSidebar() {
   const navigate = useNavigate()
+  const { logout } = useAuth()
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
 
-  function handleLogout() {
-    localStorage.removeItem('user')
-    localStorage.removeItem('token')
-    navigate('/login', { replace: true })
+  async function handleLogout() {
+    if (loggingOut) return
+
+    setLoggingOut(true)
+    setLogoutError('')
+
+    try {
+      const result = await logout()
+      if (!result.success) throw new Error('Logout request failed.')
+
+      try {
+        localStorage.removeItem('user')
+        localStorage.removeItem('token')
+      } catch {
+        // The server has cleared the HttpOnly session cookie.
+      }
+
+      navigate('/login', { replace: true })
+    } catch {
+      setLogoutError('Unable to log out. Please try again.')
+    } finally {
+      setLoggingOut(false)
+    }
   }
 
   return (
@@ -132,13 +163,20 @@ export default function AdminSidebar() {
           </div>
         </div>
 
+        {logoutError && (
+          <p className="mt-3 px-2 text-xs text-rose-200" role="alert">
+            {logoutError}
+          </p>
+        )}
+
         <button
           type="button"
           onClick={handleLogout}
-          className="mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-3 text-white transition-colors hover:bg-white/10"
+          disabled={loggingOut}
+          className="mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-3 text-white transition-colors hover:bg-white/10 disabled:cursor-wait disabled:opacity-70"
         >
           <LogOut size={21} strokeWidth={1.9} />
-          <span className="text-sm font-medium">Logout</span>
+          <span className="text-sm font-medium">{loggingOut ? 'Logging out…' : 'Logout'}</span>
         </button>
       </div>
     </aside>

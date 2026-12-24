@@ -7,8 +7,9 @@ import {
   ArrowRight,
   X,
 } from 'lucide-react'
+import API_BASE_URL from '../../config/api'
 
-const API_URL = 'http://localhost:5000/api'
+const API_URL = `${API_BASE_URL}/api`
 const STORIES_URL = `${API_URL}/stories`
 const AUTH_URL = `${API_URL}/auth/me`
 
@@ -73,8 +74,6 @@ export default function Stories() {
 
   // Check the authenticated user using the HTTP-only cookie.
   async function fetchCurrentUser() {
-    setAuthLoading(true)
-
     try {
       const response = await fetch(AUTH_URL, {
         method: 'GET',
@@ -110,8 +109,6 @@ export default function Stories() {
 
   // Load publicly approved stories.
   async function fetchStories() {
-    setLoading(true)
-
     try {
       const response = await fetch(STORIES_URL, {
         method: 'GET',
@@ -127,6 +124,7 @@ export default function Stories() {
       }
 
       setStories(data.stories || [])
+      setError('')
     } catch (err) {
       console.error('Fetch stories error:', err)
       setError(err.message || 'Unable to connect to the server.')
@@ -136,9 +134,70 @@ export default function Stories() {
   }
 
   useEffect(() => {
-    fetchCurrentUser()
-    fetchStories()
+    const controller = new AbortController()
+    let active = true
+
+    fetch(AUTH_URL, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+      .then(async (response) => ({ response, data: await readResponse(response) }))
+      .then(({ response, data }) => {
+        if (!active) return
+        if (!response.ok || !data.success || !data.user) {
+          setUser(null)
+          return
+        }
+        setUser(data.user)
+        setForm((previous) => ({ ...previous, name: data.user.name || '' }))
+      })
+      .catch((err) => {
+        if (active && err.name !== 'AbortError') {
+          console.error('Authentication check failed:', err)
+          setUser(null)
+        }
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false)
+      })
+
+    fetch(STORIES_URL, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+      .then(async (response) => ({ response, data: await readResponse(response) }))
+      .then(({ response, data }) => {
+        if (!response.ok || !data.success) {
+          throw new Error(data.message || 'Failed to load stories.')
+        }
+        if (!active) return
+        setStories(data.stories || [])
+        setError('')
+      })
+      .catch((err) => {
+        if (active && err.name !== 'AbortError') {
+          console.error('Fetch stories error:', err)
+          setError(err.message || 'Unable to connect to the server.')
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
   }, [])
+
+  function refreshStories() {
+    setLoading(true)
+    setError('')
+    fetchStories()
+  }
 
   const filteredStories = useMemo(() => {
     const term = search.trim().toLowerCase()
@@ -190,6 +249,7 @@ export default function Stories() {
     setSubmitted(false)
 
     // Refresh the login session before opening the submission form.
+    setAuthLoading(true)
     const currentUser = await fetchCurrentUser()
 
     if (!currentUser) {
@@ -311,17 +371,17 @@ export default function Stories() {
       <section className="mx-auto grid max-w-5xl grid-cols-1 items-center gap-8 px-5 py-8 sm:px-6 md:grid-cols-2 md:gap-10 md:py-10">
         <div>
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-[#087653]">
-            Community verified
+            Community stories
           </p>
 
           <h1 className="max-w-md text-3xl font-bold leading-tight tracking-tight sm:text-4xl">
-            Voices of Verified Journeys.
+            Journeys shared by the community.
           </h1>
 
           <p className="mt-4 max-w-lg text-sm leading-6 text-[#526057] sm:text-base">
-            Discover experiences from individuals who have navigated
-            migration processes. Their journeys offer hope, guidance,
-            and ideas for planning your own future.
+            Read experiences submitted by community members. Stories are
+            approved for public display, but their outcomes are not independently
+            verified by FuturePath.
           </p>
 
           <div className="mt-6 flex flex-wrap gap-3">
@@ -411,7 +471,7 @@ export default function Stories() {
             {error}
             <button
               type="button"
-              onClick={fetchStories}
+              onClick={refreshStories}
               className="ml-2 font-semibold underline"
             >
               Try again

@@ -1,375 +1,255 @@
-import { useState } from 'react'
-import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import {
-  Calendar, Check, ArrowRight, Building2, FileText,
-  ShieldCheck, ExternalLink, Download
+  ArrowLeft,
+  Award,
+  CalendarDays,
+  CircleDollarSign,
+  ExternalLink,
+  Globe2,
+  GraduationCap,
+  MapPin,
+  RotateCw,
 } from 'lucide-react'
+import {
+  formatFundingAmount,
+  formatScholarshipDeadline,
+  getScholarship,
+  safeApplicationUrl,
+} from '../Scholarships/scholarshipApi'
 
-/* ══════════════════════════════════════
-   SCHOLARSHIP APPLICATION DATA — keyed by id
-══════════════════════════════════════ */
-const APPLY_DATA = {
-  2: {
-    title: 'Fulbright Graduate Student Award',
-    provider: 'U.S. Department of State',
-    fundingType: 'Full Ride',
-    level: "Master's",
-    tags: ['Tuition + stipend', '1-2 years', "Master's"],
-    deadline: 'Oct 12, 2025',
-    portalName: 'Fulbright portal',
-    journey: [
-      { title: 'Choose how you\'ll apply',        desc: 'Apply independently or get free guidance from a verified agency.' },
-      { title: 'Prepare your documents',          desc: 'Transcripts, statement of purpose, and reference letters.' },
-      { title: 'Submit through Fulbright portal', desc: 'Complete your application via the official online system.' },
-      { title: 'National interview',              desc: 'Attend interview with your home country Fulbright commission.' },
-    ],
-    documents: [
-      "Bachelor's degree transcript",
-      'Statement of purpose',
-      '3 reference letters',
-      'English test scores',
-      'Research/study proposal',
-    ],
-    summary: [
-      { label: 'Provider',     value: 'U.S. Dept. of State', type: 'bold'  },
-      { label: 'Value',        value: 'Tuition + stipend',   type: 'badge' },
-      { label: 'Duration',     value: '1-2 years',           type: 'bold'  },
-      { label: 'Degree level', value: "Master's",            type: 'bold'  },
-      { label: 'Deadline',     value: 'Oct 12, 2025',        type: 'amber' },
-    ],
-  },
-}
-
-const AGENCIES = [
-  { initials: 'GE', name: 'Global Education Services', location: 'Colombo, Sri Lanka', score: 78,  avatarBg: '#F5F3FF', avatarColor: '#7C3AED' },
-  { initials: 'OE', name: 'Overseas Education Lanka',  location: 'Kandy, Sri Lanka',    score: 92,  avatarBg: '#ECFDF5', avatarColor: '#047857' },
-]
-
-/* ══════════════════════════════════════
-   COMPONENT
-══════════════════════════════════════ */
-export default function ScholarshipApply() {
-  const navigate = useNavigate()
-  const { id } = useParams()
-  const [selectedOption, setSelectedOption] = useState('agency') // 'agency' | 'independent'
-
-  const data = APPLY_DATA[id] || APPLY_DATA[2] // fallback to Fulbright sample
-
-  if (!data) {
-    return (
-      <div style={{ backgroundColor: '#F0F7F4' }} className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-lg font-bold text-gray-700 mb-2">Application page not found</h2>
-          <Link to="/scholarships" className="text-sm font-semibold" style={{ color: '#0D5C3A' }}>
-            ← Back to all scholarships
-          </Link>
+function LoadingState() {
+  return (
+    <main className="min-h-screen bg-[#F0F7F4] px-5 py-8 sm:px-8">
+      <div className="mx-auto max-w-4xl animate-pulse">
+        <div className="mb-6 h-4 w-40 rounded bg-gray-200" />
+        <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8">
+          <div className="mb-4 h-8 w-2/3 rounded bg-gray-200" />
+          <div className="mb-8 h-4 w-1/3 rounded bg-gray-100" />
+          <div className="mb-3 h-5 w-44 rounded bg-gray-200" />
+          <div className="mb-2 h-4 w-full rounded bg-gray-100" />
+          <div className="mb-8 h-4 w-5/6 rounded bg-gray-100" />
+          <div className="h-12 w-52 rounded-xl bg-gray-200" />
         </div>
       </div>
+    </main>
+  )
+}
+
+function RequestState({ notFound, message, onRetry, backToList }) {
+  return (
+    <main className="flex min-h-[60vh] items-center justify-center bg-[#F0F7F4] px-5 py-10">
+      <section className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-7 text-center shadow-sm sm:p-9" role={notFound ? undefined : 'alert'}>
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#EBF7F1] text-[#0D5C3A]">
+          <Award size={22} />
+        </div>
+        <h1 className="text-xl font-bold text-gray-900">{notFound ? 'Scholarship unavailable' : 'Scholarship information could not be loaded'}</h1>
+        <p className="mt-2 text-sm leading-6 text-gray-600">{message}</p>
+        {!notFound && (
+          <button type="button" onClick={onRetry} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-[#0D5C3A] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#094a2e]">
+            <RotateCw size={15} /> Retry
+          </button>
+        )}
+        <div className="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm font-semibold">
+          <Link to={backToList} className="inline-flex items-center gap-2 text-[#0D5C3A] hover:underline"><ArrowLeft size={15} /> Scholarships</Link>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function InfoSection({ title, children }) {
+  return (
+    <section className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-7">
+      <h2 className="mb-3 text-lg font-bold text-gray-900">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+export default function ScholarshipApply() {
+  const { id } = useParams()
+  const location = useLocation()
+  const [attempt, setAttempt] = useState(0)
+  const [request, setRequest] = useState({ id: '', attempt: -1, loading: true, scholarship: null, error: null })
+  const backToList = `/scholarships${location.search || ''}`
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function loadScholarship() {
+      try {
+        const body = await getScholarship(id, { signal: controller.signal })
+        if (!controller.signal.aborted) {
+          setRequest({ id, attempt, loading: false, scholarship: body?.scholarship || null, error: null })
+        }
+      } catch (error) {
+        if (!controller.signal.aborted && error?.name !== 'AbortError') {
+          setRequest({ id, attempt, loading: false, scholarship: null, error })
+        }
+      }
+    }
+
+    void loadScholarship()
+    return () => controller.abort()
+  }, [attempt, id])
+
+  const isCurrentRequest = request.id === id && request.attempt === attempt
+  if (!isCurrentRequest || request.loading) return <LoadingState />
+
+  if (request.error || !request.scholarship) {
+    const notFound = request.error?.status === 404 || (!request.error && !request.scholarship)
+    return (
+      <RequestState
+        notFound={notFound}
+        message={notFound
+          ? 'This scholarship may have been archived or is no longer publicly available.'
+          : request.error?.message}
+        onRetry={() => setAttempt((value) => value + 1)}
+        backToList={backToList}
+      />
     )
   }
 
+  const scholarship = request.scholarship
+  const applicationUrl = safeApplicationUrl(scholarship.applicationUrl)
+  const amount = formatFundingAmount(scholarship)
+  const deadline = formatScholarshipDeadline(scholarship.deadline)
+  const countries = Array.isArray(scholarship.countries) ? scholarship.countries : []
+  const universities = Array.isArray(scholarship.universities) ? scholarship.universities : []
+  const hasScholarshipDetails = Boolean(
+    scholarship.eligibility
+    || scholarship.applicationInformation
+    || countries.length
+    || scholarship.isGlobal
+    || universities.length,
+  )
+
   return (
-    <div style={{ backgroundColor: '#F0F7F4' }} className="min-h-screen">
+    <main className="min-h-screen bg-[#F0F7F4] px-5 py-6 sm:px-8 sm:py-9">
+      <div className="mx-auto max-w-5xl">
+        <Link to={`/scholarships/${encodeURIComponent(id)}${location.search || ''}`} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-gray-500 transition-colors hover:text-[#0D5C3A]">
+          <ArrowLeft size={16} /> Back to scholarship details
+        </Link>
 
-      {/* ── Breadcrumb ── */}
-      <div className="bg-white border-b border-gray-100">
-        <div className="max-w-6xl mx-auto px-8 py-3 flex items-center gap-2 text-sm">
-          <Link to="/scholarships" className="text-gray-400 hover:text-gray-600 transition-colors">
-            Scholarships
-          </Link>
-          <span className="text-gray-300">›</span>
-          <Link to={`/scholarships/${id}`} className="text-gray-400 hover:text-gray-600 transition-colors">
-            {data.title}
-          </Link>
-          <span className="text-gray-300">›</span>
-          <span className="font-semibold text-gray-900">Apply</span>
-        </div>
-      </div>
-
-      {/* ── Header ── */}
-      <div className="bg-white border-b border-gray-200">
-        <div className="max-w-6xl mx-auto px-8 py-7 flex items-start justify-between gap-6">
-
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900 mb-1.5">
-              Apply for {data.title}
-            </h1>
-            <p className="text-sm text-gray-500 mb-4">
-              {data.provider} <span className="mx-1.5">•</span> {data.fundingType} <span className="mx-1.5">•</span> {data.level}
-            </p>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold px-3 py-1.5 rounded-full"
-                style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>
-                {data.tags[0]}
-              </span>
-              {data.tags.slice(1).map(t => (
-                <span key={t} className="text-xs font-bold px-3 py-1.5 rounded-full bg-gray-100 text-gray-600">
-                  {t}
-                </span>
-              ))}
+        <header className="mb-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-8">
+          <div className="flex min-w-0 items-start gap-4 sm:gap-5">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#EBF7F1] text-[#0D5C3A] sm:h-16 sm:w-16">
+              {amount ? <CircleDollarSign size={26} /> : <Award size={27} />}
             </div>
-          </div>
-
-          {/* Deadline card */}
-          <div className="rounded-2xl p-4 flex items-center gap-3 flex-shrink-0"
-            style={{ backgroundColor: '#FEF3E2', border: '1px solid #FCE3B8' }}>
-            <Calendar size={22} style={{ color: '#C2680C' }} />
-            <div>
-              <div className="text-xs font-bold uppercase tracking-wide text-gray-400">
-                Application deadline
+            <div className="min-w-0 flex-1">
+              <div className="mb-2 flex flex-wrap gap-2">
+                {scholarship.isGlobal && <span className="rounded-full bg-[#ECFDF5] px-3 py-1 text-xs font-bold text-[#047857]">Worldwide</span>}
+                {scholarship.fundingType && <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">{scholarship.fundingType}</span>}
               </div>
-              <div className="text-sm font-bold" style={{ color: '#C2680C' }}>
-                {data.deadline}
+              <h1 className="break-words text-2xl font-bold leading-tight text-gray-900 sm:text-3xl">Application information</h1>
+              <p className="mt-2 break-words text-base font-semibold text-gray-700 sm:text-lg">{scholarship.name}</p>
+              {scholarship.provider && <p className="mt-1 text-sm text-gray-500">Provider: {scholarship.provider}</p>}
+              <div className="mt-4 flex flex-wrap gap-2">
+                {amount && <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#EBF7F1] px-3 py-2 text-sm font-bold text-[#0D5C3A]"><CircleDollarSign size={15} />{amount}</span>}
+                {deadline && <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"><CalendarDays size={15} />Deadline {deadline}</span>}
               </div>
             </div>
           </div>
-        </div>
-      </div>
+        </header>
 
-      {/* ── Main content ── */}
-      <div className="max-w-6xl mx-auto px-8 py-7">
-        <div className="grid grid-cols-5 gap-6">
-
-          {/* LEFT */}
-          <div className="col-span-3 flex flex-col gap-6">
-
-            {/* Journey timeline */}
-            <div className="bg-white rounded-2xl border border-gray-200 p-7">
-              <h2 className="text-lg font-bold text-gray-900 mb-6">Your application journey</h2>
-
-              <div className="relative">
-                <div className="absolute left-[15px] top-2 bottom-2 w-px bg-gray-200" />
-                <div className="flex flex-col gap-7">
-                  {data.journey.map((step, i) => {
-                    const isActive = i === 0
-                    return (
-                      <div key={i} className="flex gap-4 relative">
-                        <div
-                          className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0 z-10"
-                          style={{
-                            backgroundColor: isActive ? '#0D5C3A' : '#fff',
-                            color: isActive ? '#fff' : '#9CA3AF',
-                            border: isActive ? 'none' : '2px solid #E5E7EB',
-                          }}
-                        >
-                          {i + 1}
-                        </div>
-                        <div className="pb-1">
-                          <div className="text-base font-bold mb-1"
-                            style={{ color: isActive ? '#111827' : '#9CA3AF' }}>
-                            {step.title}
-                          </div>
-                          <div className="text-sm leading-relaxed"
-                            style={{ color: isActive ? '#6B7280' : '#D1D5DB' }}>
-                            {step.desc}
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Choose how to apply */}
-            <div>
-              <h2 className="text-lg font-bold text-gray-900 mb-1">How would you like to apply?</h2>
-              <p className="text-sm text-gray-400 mb-4">Choose the option that works best for you.</p>
-
-              <div className="grid grid-cols-2 gap-4">
-
-                {/* Option 1 — Agency */}
-                <div
-                  onClick={() => setSelectedOption('agency')}
-                  className="bg-white rounded-2xl p-6 relative cursor-pointer transition-all duration-200"
-                  style={{ border: selectedOption === 'agency' ? '2px solid #0D5C3A' : '1px solid #E5E7EB' }}
-                >
-                  {/* Recommended badge */}
-                  <div className="absolute top-0 right-0">
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-white px-3 py-1.5 rounded-bl-xl rounded-tr-2xl"
-                      style={{ backgroundColor: '#0D5C3A' }}>
-                      ★ Recommended
-                    </span>
-                  </div>
-
-                  <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4"
-                    style={{ backgroundColor: '#EBF7F1' }}>
-                    <Building2 size={22} style={{ color: '#0D5C3A' }} />
-                  </div>
-
-                  <h3 className="text-base font-bold text-gray-900 mb-2">
-                    Apply with agency guidance
-                  </h3>
-                  <p className="text-sm text-gray-400 leading-relaxed mb-4">
-                    Free support from a verified agency specialising in U.S. scholarships.
-                  </p>
-
-                  <div className="flex flex-col gap-2.5 mb-5">
-                    {['Document review', 'Application strategy', 'Interview prep'].map(item => (
-                      <div key={item} className="flex items-center gap-2.5">
-                        <div className="w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0"
-                          style={{ backgroundColor: '#ECFDF5' }}>
-                          <Check size={10} strokeWidth={3} style={{ color: '#047857' }} />
-                        </div>
-                        <span className="text-sm text-gray-700">{item}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    onClick={(e) => { e.stopPropagation(); navigate('/agencies') }}
-                    className="w-full py-3 rounded-xl text-white font-bold text-sm flex items-center justify-center gap-2 hover:opacity-90 transition-opacity"
-                    style={{ backgroundColor: '#0D5C3A' }}
-                  >
-                    Choose this option <ArrowRight size={15} />
-                  </button>
-                </div>
-
-                {/* Option 2 — Independent */}
-                <div
-                  onClick={() => setSelectedOption('independent')}
-                  className="bg-white rounded-2xl p-6 cursor-pointer transition-all duration-200"
-                  style={{ border: selectedOption === 'independent' ? '2px solid #0D5C3A' : '1px solid #E5E7EB' }}
-                >
-                  <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-gray-50">
-                    <FileText size={22} className="text-gray-400" />
-                  </div>
-
-                  <h3 className="text-base font-bold text-gray-900 mb-2">
-                    Apply independently
-                  </h3>
-                  <p className="text-sm text-gray-400 leading-relaxed mb-4">
-                    Submit your application directly through the {data.portalName}.
-                  </p>
-
-                  <div className="flex flex-col gap-2.5 mb-5">
-                    {['Self-guided process', 'No agency support', 'Direct submission'].map(item => (
-                      <div key={item} className="flex items-center gap-2.5">
-                        <div className="w-4 h-4 rounded-full border-2 border-gray-200 flex-shrink-0" />
-                        <span className="text-sm text-gray-700">{item}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  <button
-                    className="w-full py-3 rounded-xl font-bold text-sm border border-gray-200 text-gray-500 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2"
-                  >
-                    Go to {data.portalName} <ExternalLink size={14} />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Recommended agencies */}
-            <div>
-              <h2 className="text-base font-bold text-gray-900 mb-3">
-                Recommended agencies for U.S. scholarships
-              </h2>
-              <div className="flex flex-col gap-3">
-                {AGENCIES.map(a => (
-                  <div key={a.name}
-                    className="bg-white rounded-xl border border-gray-200 p-4 flex items-center gap-4"
-                  >
-                    <div
-                      className="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm flex-shrink-0"
-                      style={{ backgroundColor: a.avatarBg, color: a.avatarColor }}
-                    >
-                      {a.initials}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-sm font-bold text-gray-900">{a.name}</div>
-                      <div className="text-xs text-gray-400">{a.location}</div>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      <div className="text-xs text-gray-400">Trust Score</div>
-                      <div className="text-sm font-bold" style={{ color: '#0D5C3A' }}>{a.score}%</div>
-                    </div>
-                    <button
-                      onClick={() => navigate('/agencies')}
-                      className="flex items-center gap-1 text-sm font-bold flex-shrink-0 hover:opacity-80 transition-opacity"
-                      style={{ color: '#0D5C3A' }}
-                    >
-                      Contact <ArrowRight size={14} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* RIGHT SIDEBAR */}
-          <div className="col-span-2">
-            <div className="sticky top-6 flex flex-col gap-5">
-
-              {/* Scholarship summary */}
-              <div className="bg-white rounded-2xl border border-gray-200 p-6">
-                <div className="text-base font-bold text-gray-900 pb-4 mb-1 border-b border-gray-100">
-                  Scholarship summary
-                </div>
-                {data.summary.map((row, i) => (
-                  <div key={i}
-                    className="flex items-center justify-between py-3.5 border-b border-gray-50 last:border-0"
-                  >
-                    <span className="text-sm text-gray-500">{row.label}</span>
-                    {row.type === 'badge' ? (
-                      <span className="text-xs font-bold px-2.5 py-1 rounded-md"
-                        style={{ backgroundColor: '#ECFDF5', color: '#047857' }}>
-                        {row.value}
-                      </span>
-                    ) : row.type === 'amber' ? (
-                      <span className="text-sm font-bold" style={{ color: '#C2680C' }}>{row.value}</span>
-                    ) : (
-                      <span className="text-sm font-bold text-gray-900">{row.value}</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {/* Confirm eligibility */}
-              <div className="rounded-2xl p-5" style={{ backgroundColor: '#EBF7F1', border: '1px solid #C6E8D6' }}>
-                <div className="flex items-center gap-2 mb-2">
-                  <ShieldCheck size={17} style={{ color: '#0D5C3A' }} />
-                  <span className="text-sm font-bold" style={{ color: '#0D5C3A' }}>
-                    Confirm your eligibility
-                  </span>
-                </div>
-                <p className="text-sm text-gray-600 leading-relaxed mb-3">
-                  Make sure you meet citizenship and academic requirements first.
+        <div className="grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
+          <div className="flex min-w-0 flex-col gap-5">
+            <InfoSection title="Applying through the provider">
+              <p className="text-sm leading-6 text-gray-600">
+                Follow the scholarship provider’s official instructions for eligibility, required materials, and submission. FuturePath does not submit or manage this application on your behalf.
+              </p>
+              {applicationUrl ? (
+                <a href={applicationUrl} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D5C3A] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#094a2e] sm:w-auto">
+                  Open provider application site <ExternalLink size={16} />
+                </a>
+              ) : (
+                <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+                  {scholarship.applicationUrl
+                    ? 'The listed application address could not be opened safely. An online application link is currently unavailable here.'
+                    : 'An online application link is currently unavailable for this scholarship.'}
+                  {' '}Please follow the official instructions provided by the scholarship provider.
                 </p>
-                <button
-                  onClick={() => navigate('/eligibility')}
-                  className="w-full bg-white font-bold text-sm py-2.5 rounded-lg hover:bg-gray-50 transition-colors"
-                  style={{ color: '#0D5C3A' }}
-                >
-                  Check eligibility →
-                </button>
-              </div>
+              )}
+            </InfoSection>
 
-              {/* Documents needed */}
-              <div className="bg-white rounded-2xl border border-gray-200 p-6">
-                <div className="text-base font-bold text-gray-900 mb-4">
-                  Documents you'll need
-                </div>
-                <div className="flex flex-col gap-3 mb-4">
-                  {data.documents.map(doc => (
-                    <div key={doc} className="flex items-center gap-3">
-                      <div className="w-4 h-4 rounded-full border-2 border-gray-200 flex-shrink-0" />
-                      <span className="text-sm text-gray-700">{doc}</span>
+            {hasScholarshipDetails ? (
+              <InfoSection title="Published scholarship information">
+                <div className="flex flex-col gap-5">
+                  {scholarship.eligibility && (
+                    <div>
+                      <h3 className="mb-2 text-sm font-semibold text-gray-800">Eligibility</h3>
+                      <p className="whitespace-pre-line break-words text-sm leading-6 text-gray-600">{scholarship.eligibility}</p>
                     </div>
-                  ))}
+                  )}
+                  {scholarship.applicationInformation && (
+                    <div>
+                      <h3 className="mb-2 text-sm font-semibold text-gray-800">Application information</h3>
+                      <p className="whitespace-pre-line break-words text-sm leading-6 text-gray-600">{scholarship.applicationInformation}</p>
+                    </div>
+                  )}
+                  {(countries.length > 0 || scholarship.isGlobal) && (
+                    <div>
+                      <h3 className="mb-2 text-sm font-semibold text-gray-800">Eligible countries</h3>
+                      {scholarship.isGlobal ? (
+                        <p className="inline-flex items-center gap-2 text-sm text-gray-700"><Globe2 size={16} className="text-[#0D5C3A]" />Worldwide</p>
+                      ) : (
+                        <ul className="flex flex-wrap gap-2">
+                          {countries.map((relation) => relation.country?.name && (
+                            <li key={relation.countryId} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1.5 text-sm text-gray-700">
+                              <MapPin size={14} className="text-[#0D5C3A]" />
+                              {relation.country.name}{relation.country.code ? ` (${relation.country.code})` : ''}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                  {universities.length > 0 && (
+                    <div>
+                      <h3 className="mb-2 text-sm font-semibold text-gray-800">Associated universities</h3>
+                      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {universities.map((relation) => relation.university && (
+                          <li key={relation.universityId}>
+                            <Link to={`/universities/${encodeURIComponent(relation.university.id)}`} className="flex min-w-0 items-start gap-2 rounded-xl border border-gray-200 p-3 text-sm transition-colors hover:border-[#0D5C3A]">
+                              <GraduationCap size={17} className="mt-0.5 shrink-0 text-[#0D5C3A]" />
+                              <span className="min-w-0">
+                                <span className="block break-words font-semibold text-gray-800">{relation.university.name}</span>
+                                {relation.university.country?.name && <span className="mt-1 block text-xs text-gray-500">{relation.university.country.name}</span>}
+                              </span>
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
-                <button
-                  className="flex items-center gap-1.5 text-sm font-bold transition-colors hover:opacity-80"
-                  style={{ color: '#0D5C3A' }}
-                >
-                  Download document checklist <Download size={14} />
-                </button>
-              </div>
-
-            </div>
+              </InfoSection>
+            ) : (
+              <InfoSection title="Scholarship information">
+                <p className="text-sm leading-6 text-gray-600">Additional eligibility and application details have not been published for this scholarship.</p>
+              </InfoSection>
+            )}
           </div>
+
+          <aside className="min-w-0">
+            <section className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 lg:sticky lg:top-6">
+              <h2 className="mb-2 text-base font-bold text-gray-900">About this page</h2>
+              <p className="text-sm leading-6 text-gray-600">
+                This page provides information published for the scholarship. Any application is made through the provider, not submitted by FuturePath.
+              </p>
+              {(amount || deadline || scholarship.fundingType || scholarship.provider) && (
+                <dl className="mt-4 divide-y divide-gray-100 border-t border-gray-100">
+                  {scholarship.provider && <div className="flex items-start justify-between gap-3 py-3"><dt className="text-sm text-gray-500">Provider</dt><dd className="break-words text-right text-sm font-semibold text-gray-900">{scholarship.provider}</dd></div>}
+                  {scholarship.fundingType && <div className="flex items-start justify-between gap-3 py-3"><dt className="text-sm text-gray-500">Funding type</dt><dd className="break-words text-right text-sm font-semibold text-gray-900">{scholarship.fundingType}</dd></div>}
+                  {amount && <div className="flex items-start justify-between gap-3 py-3"><dt className="text-sm text-gray-500">Funding</dt><dd className="break-words text-right text-sm font-semibold text-gray-900">{amount}</dd></div>}
+                  {deadline && <div className="flex items-start justify-between gap-3 py-3"><dt className="text-sm text-gray-500">Deadline</dt><dd className="text-right text-sm font-semibold text-gray-900">{deadline}</dd></div>}
+                </dl>
+              )}
+            </section>
+          </aside>
         </div>
       </div>
-    </div>
+    </main>
   )
 }

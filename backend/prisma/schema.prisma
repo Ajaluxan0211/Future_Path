@@ -41,6 +41,50 @@ enum ScamReportPriority {
   HIGH
 }
 
+enum CountryStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+}
+
+enum CatalogStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum VisaRequirementKind {
+  REQUIREMENT
+  DOCUMENT
+}
+
+enum VisaProcessingUnit {
+  DAY
+  WEEK
+  MONTH
+}
+
+enum DurationUnit {
+  DAY
+  WEEK
+  MONTH
+  YEAR
+}
+
+enum TuitionPeriod {
+  TOTAL
+  YEAR
+  SEMESTER
+}
+
+enum EnquiryStatus {
+  NEW
+  IN_PROGRESS
+  RESPONDED
+  CLOSED
+  SPAM
+}
+
 // ==========================================
 // USER MODEL
 // ==========================================
@@ -54,14 +98,10 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Agency relationship
-  agency Agency?
-
-  // Reviews written by this user
+  agency  Agency?
   reviews Review[]
-
-  // Stories submitted by this user
   stories Story[]
+  agencyEnquiries AgencyEnquiry[]
 }
 
 // ==========================================
@@ -81,13 +121,11 @@ model Agency {
   services           String[] @default([])
   operatingCountries String[] @default([])
 
-  // Uploaded verification documents
   businessRegistrationUrl  String?
   migrationLicenseUrl      String?
   governmentCertificateUrl String?
   officePhotoUrl           String?
 
-  // Admin verification
   verificationStatus VerificationStatus @default(PENDING)
   rejectionReason    String?
   reviewedAt         DateTime?
@@ -96,15 +134,12 @@ model Agency {
   submittedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  // Agency owner
   userId String @unique
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Reviews received by this agency
   reviews Review[]
-
-  // Stories associated with this agency (optional)
   stories Story[]
+  enquiries AgencyEnquiry[]
 }
 
 // ==========================================
@@ -116,18 +151,15 @@ model Review {
   rating  Int
   comment String @db.VarChar(2000)
 
-  // Agency being reviewed
   agencyId String
   agency   Agency @relation(fields: [agencyId], references: [id], onDelete: Cascade)
 
-  // User who wrote the review
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // One review per user per agency
   @@unique([agencyId, userId])
   @@index([agencyId, createdAt])
 }
@@ -139,31 +171,25 @@ model Review {
 model Story {
   id String @id @default(cuid())
 
-  // Student story information
   authorName  String
   destination String
   journeyType String
   content     String @db.VarChar(5000)
 
-  // Admin moderation
   status    StoryStatus @default(PENDING)
   featured  Boolean     @default(false)
   adminNote String?     @db.VarChar(2000)
 
-  // Student who submitted the story
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  // Optional associated agency
   agencyId String?
   agency   Agency? @relation(fields: [agencyId], references: [id])
 
-  // Timestamps
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   reviewedAt DateTime?
 
-  // Indexes for filtering and sorting
   @@index([status, createdAt])
   @@index([userId])
   @@index([featured, createdAt])
@@ -183,17 +209,271 @@ model ScamReport {
   reporterName  String?
   reporterEmail String?
 
-  // Report management
   status   ScamReportStatus   @default(NEW)
   priority ScamReportPriority @default(MEDIUM)
 
   adminNote String? @db.VarChar(5000)
 
-  // Timestamps
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
   reviewedAt DateTime?
 
   @@index([status, createdAt])
   @@index([agencyName])
+}
+
+// ==========================================
+// COUNTRY MODEL
+// ==========================================
+
+model Country {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  code        String  @unique
+  flag        String  @default("🌍")
+  region      String
+  image       String?
+  description String? @db.Text
+
+  // Tuition information
+  tuitionMin      Int    @default(0)
+  tuitionMax      Int    @default(0)
+  tuitionCurrency String @default("USD")
+
+  // General country information
+  approval Int      @default(0)
+  tags     String[] @default([])
+  visas    String[] @default([])
+
+  universities Int @default(0)
+  scholarships Int @default(0)
+
+  // Country comparison information
+  visaFee        String?
+  processingTime String?
+  postStudyWork  String?
+  costOfLiving   String?
+  prPathway      String?
+  popularCourses String[] @default([])
+
+  // SEO information
+  seoTitle       String?
+  seoDescription String? @db.Text
+
+  // Country availability
+  status CountryStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, region])
+
+  // These relation names intentionally avoid the legacy scalar fields above.
+  visaRecords              Visa[]
+  courseRecords            Course[]
+  universityRecords        University[]
+  scholarshipCountryRecords ScholarshipCountry[]
+}
+
+model Visa {
+  id          String        @id @default(cuid())
+  name        String        @db.VarChar(200)
+  slug        String        @db.VarChar(160)
+  category    String        @db.VarChar(60)
+  summary     String?       @db.Text
+  feeAmount   Decimal?      @db.Decimal(12, 2)
+  feeCurrency String?       @db.Char(3)
+
+  processingMin  Int?
+  processingMax  Int?
+  processingUnit VisaProcessingUnit?
+
+  workRights    String? @db.Text
+  postStudyWork String? @db.Text
+
+  status    CatalogStatus @default(DRAFT)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  countryId String
+  country   Country @relation(fields: [countryId], references: [id], onDelete: Restrict)
+
+  requirements VisaRequirement[]
+  steps        VisaStep[]
+
+  @@unique([countryId, slug])
+  @@index([countryId, status, category])
+  @@index([status, updatedAt])
+}
+
+model VisaRequirement {
+  id          String              @id @default(cuid())
+  kind        VisaRequirementKind
+  title       String              @db.VarChar(200)
+  details     String?             @db.Text
+  isRequired  Boolean             @default(true)
+  sortOrder   Int                 @default(0)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  visaId String
+  visa   Visa   @relation(fields: [visaId], references: [id], onDelete: Cascade)
+
+  @@index([visaId, sortOrder])
+}
+
+model VisaStep {
+  id          String   @id @default(cuid())
+  title       String   @db.VarChar(200)
+  description String   @db.Text
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  visaId String
+  visa   Visa   @relation(fields: [visaId], references: [id], onDelete: Cascade)
+
+  @@index([visaId, sortOrder])
+}
+
+model Course {
+  id                 String        @id @default(cuid())
+  title              String        @db.VarChar(240)
+  slug               String        @db.VarChar(180)
+  category           String        @db.VarChar(80)
+  subject            String        @db.VarChar(100)
+  tuitionAmount      Decimal?      @db.Decimal(12, 2)
+  tuitionCurrency    String?       @db.Char(3)
+  tuitionPeriod      TuitionPeriod?
+  durationMin        Decimal?      @db.Decimal(6, 2)
+  durationMax        Decimal?      @db.Decimal(6, 2)
+  durationUnit       DurationUnit?
+  entryRequirements  String?       @db.Text
+  englishRequirement String?       @db.VarChar(160)
+  intake             String?       @db.VarChar(240)
+  status             CatalogStatus @default(DRAFT)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  countryId String
+  country   Country @relation(fields: [countryId], references: [id], onDelete: Restrict)
+
+  universities CourseUniversity[]
+
+  @@unique([countryId, slug])
+  @@index([countryId, status, category])
+  @@index([status, subject])
+}
+
+model CourseUniversity {
+  courseId     String
+  universityId String
+  createdAt    DateTime @default(now())
+
+  course     Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  university University @relation(fields: [universityId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, universityId])
+  @@index([universityId, courseId])
+}
+
+model University {
+  id          String        @id @default(cuid())
+  name        String        @db.VarChar(240)
+  slug        String        @db.VarChar(180)
+  ranking     Int?
+  rankingSource String?     @db.VarChar(120)
+  rankingYear Int?
+  tuitionMin  Decimal?      @db.Decimal(12, 2)
+  tuitionMax  Decimal?      @db.Decimal(12, 2)
+  tuitionCurrency String?   @db.Char(3)
+  ieltsOverallMin Decimal?  @db.Decimal(3, 1)
+  englishRequirement String? @db.VarChar(200)
+  fieldsOfStudy String[]    @default([])
+  description String?       @db.Text
+  website     String?       @db.VarChar(2048)
+  status      CatalogStatus @default(DRAFT)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  countryId String
+  country   Country @relation(fields: [countryId], references: [id], onDelete: Restrict)
+
+  courses      CourseUniversity[]
+  scholarships ScholarshipUniversity[]
+
+  @@unique([countryId, slug])
+  @@index([countryId, status])
+  @@index([status, ranking])
+  @@index([fieldsOfStudy], type: Gin)
+}
+
+model Scholarship {
+  id                    String        @id @default(cuid())
+  name                  String        @db.VarChar(240)
+  slug                  String        @db.VarChar(180)
+  provider              String?       @db.VarChar(240)
+  fundingType           String?       @db.VarChar(100)
+  fundingAmount         Decimal?      @db.Decimal(12, 2)
+  fundingCurrency       String?       @db.Char(3)
+  eligibility           String?       @db.Text
+  applicationInformation String?      @db.Text
+  applicationUrl        String?       @db.VarChar(2048)
+  deadline              DateTime?     @db.Date
+  isGlobal              Boolean       @default(false)
+  status                CatalogStatus @default(DRAFT)
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  countries    ScholarshipCountry[]
+  universities ScholarshipUniversity[]
+
+  @@unique([slug])
+  @@index([status, deadline])
+  @@index([status, createdAt])
+}
+
+model ScholarshipCountry {
+  scholarshipId String
+  countryId     String
+  createdAt     DateTime @default(now())
+
+  scholarship Scholarship @relation(fields: [scholarshipId], references: [id], onDelete: Cascade)
+  country     Country     @relation(fields: [countryId], references: [id], onDelete: Restrict)
+
+  @@id([scholarshipId, countryId])
+  @@index([countryId, scholarshipId])
+}
+
+model ScholarshipUniversity {
+  scholarshipId String
+  universityId  String
+  createdAt     DateTime @default(now())
+
+  scholarship Scholarship @relation(fields: [scholarshipId], references: [id], onDelete: Cascade)
+  university  University  @relation(fields: [universityId], references: [id], onDelete: Cascade)
+
+  @@id([scholarshipId, universityId])
+  @@index([universityId, scholarshipId])
+}
+
+model AgencyEnquiry {
+  id          String        @id @default(cuid())
+  contactName String        @db.VarChar(160)
+  email       String        @db.VarChar(254)
+  phone       String?       @db.VarChar(40)
+  subject     String?       @db.VarChar(200)
+  message     String        @db.VarChar(4000)
+  status      EnquiryStatus @default(NEW)
+  submittedAt DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  agencyId String
+  agency   Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([agencyId, status, submittedAt])
+  @@index([userId, submittedAt])
 }

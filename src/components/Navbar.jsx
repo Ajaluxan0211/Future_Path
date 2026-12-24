@@ -8,11 +8,14 @@ import {
   Building2,
   Award,
   BarChart3,
+  LogOut,
   Menu,
   X,
 } from 'lucide-react'
 
 import futurePathLogo from '../assets/futurepath-logo.png'
+import useAuth from '../auth/useAuth'
+import API_BASE_URL from '../config/api'
 
 const EXPLORE_ITEMS = [
   {
@@ -63,13 +66,63 @@ export default function Navbar() {
   const [exploreOpen, setExploreOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+  const [agencyAccount, setAgencyAccount] = useState({ userId: null, name: '', verificationStatus: null })
+  const { status, user, logout, refreshSession } = useAuth()
 
   const dropRef = useRef(null)
 
   const closeMenus = () => {
     setExploreOpen(false)
     setMobileOpen(false)
+    setAccountOpen(false)
   }
+
+  async function handleLogout() {
+    if (loggingOut) return
+    setLoggingOut(true)
+    setLogoutError('')
+    const result = await logout()
+    if (result.success) {
+      closeMenus()
+    } else {
+      setLogoutError(result.error || 'Unable to log out. Please try again.')
+    }
+    setLoggingOut(false)
+  }
+
+  const isStudent = status === 'authenticated' && user?.role === 'USER'
+  const isAgency = status === 'authenticated' && user?.role === 'AGENCY'
+
+  useEffect(() => {
+    if (!isAgency) return undefined
+
+    const controller = new AbortController()
+    fetch(`${API_BASE_URL}/api/agency/mine`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const result = await response.json().catch(() => ({}))
+        if (response.ok && result.success === true && typeof result.agency?.name === 'string') {
+          setAgencyAccount({
+            userId: user.id,
+            name: result.agency.name,
+            verificationStatus: result.agency.verificationStatus,
+          })
+        }
+      })
+      .catch(() => {})
+
+    return () => controller.abort()
+  }, [isAgency, user?.id])
+
+  const agencyAccountName = agencyAccount.userId === user?.id ? agencyAccount.name : ''
+  const agencyIsApproved = agencyAccount.userId === user?.id && agencyAccount.verificationStatus === 'APPROVED'
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 8)
@@ -206,21 +259,115 @@ export default function Navbar() {
           </NavLink>
         </div>
 
-        {/* Right: Login and Sign Up */}
+        {/* Right: session-aware account actions */}
         <div className="hidden shrink-0 items-center justify-self-end gap-5 lg:flex">
-          <Link
-            to="/login"
-            className="whitespace-nowrap text-[15px] font-medium text-slate-700 transition-colors hover:text-[#0B603A]"
-          >
-            Login
-          </Link>
+          {status === 'loading' ? (
+            <span className="text-xs text-slate-400" role="status">Checking session…</span>
+          ) : status === 'error' ? (
+            <button
+              type="button"
+              onClick={() => refreshSession()}
+              className="text-sm font-medium text-red-700 hover:underline"
+            >
+              Retry session check
+            </button>
+          ) : isStudent || isAgency ? (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setAccountOpen((open) => !open)}
+                aria-expanded={accountOpen}
+                className="flex max-w-48 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-emerald-50 hover:text-[#0B603A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+              >
+                <span className="max-w-36 truncate">{isAgency ? agencyAccountName || user.name || 'Agency account' : user.name || 'My account'}</span>
+                <ChevronDown size={15} className={accountOpen ? 'rotate-180' : ''} />
+              </button>
+              {accountOpen && (
+                <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-gray-100 bg-white p-3 shadow-xl">
+                  <p className="break-words px-2 py-2 text-sm font-semibold text-slate-800">
+                    {isAgency ? agencyAccountName || user.name || 'Agency account' : user.name || 'Student account'}
+                  </p>
+                  {isAgency ? (
+                    <>
+                      <Link
+                        to="/agency/dashboard"
+                        onClick={closeMenus}
+                        className="block rounded-lg px-2 py-2 text-sm font-medium text-[#075C36] hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                      >
+                        Agency dashboard
+                      </Link>
+                      <Link
+                        to="/agency/profile"
+                        onClick={closeMenus}
+                        className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                      >
+                        Business profile
+                      </Link>
+                      {agencyIsApproved && (
+                        <Link
+                          to="/agency/enquiries"
+                          onClick={closeMenus}
+                          className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                        >
+                          My enquiries
+                        </Link>
+                      )}
+                      <Link
+                        to="/agency/application-status"
+                        onClick={closeMenus}
+                        className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                      >
+                        Application status
+                      </Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link
+                        to="/student/profile"
+                        onClick={closeMenus}
+                        className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50"
+                      >
+                        Profile
+                      </Link>
+                      <Link
+                        to="/student/dashboard"
+                        onClick={closeMenus}
+                        className="block rounded-lg px-2 py-2 text-sm font-medium text-[#075C36] hover:bg-emerald-50"
+                      >
+                        Student dashboard
+                      </Link>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    disabled={loggingOut}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800 disabled:opacity-60"
+                  >
+                    <LogOut size={16} />
+                    {loggingOut ? 'Logging out…' : 'Log out'}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <Link
+                to="/login"
+                className="whitespace-nowrap text-[15px] font-medium text-slate-700 transition-colors hover:text-[#0B603A]"
+              >
+                Login
+              </Link>
 
-          <Link
-            to="/register"
-            className="whitespace-nowrap rounded-lg bg-[#0B603A] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#084B2D]"
-          >
-            Sign Up
-          </Link>
+              <Link
+                to="/register"
+                className="whitespace-nowrap rounded-lg bg-[#0B603A] px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#084B2D]"
+              >
+                Sign Up
+              </Link>
+            </>
+          )}
+          {logoutError && <span className="text-xs text-red-700" role="alert">{logoutError}</span>}
         </div>
 
         {/* Mobile menu button */}
@@ -319,23 +466,104 @@ export default function Navbar() {
               Report Scam
             </NavLink>
 
-            <div className="mt-2 flex gap-3 border-t border-gray-100 pt-4">
-              <Link
-                to="/login"
-                onClick={closeMenus}
-                className="flex-1 rounded-lg border border-gray-200 px-4 py-2.5 text-center text-sm font-medium text-slate-700"
+            {status === 'loading' ? (
+              <p className="mt-2 border-t border-gray-100 pt-4 text-center text-sm text-slate-500" role="status">
+                Checking session…
+              </p>
+            ) : status === 'error' ? (
+              <button
+                type="button"
+                onClick={() => refreshSession()}
+                className="mt-2 border-t border-gray-100 pt-4 text-center text-sm font-medium text-red-700 hover:underline"
               >
-                Login
-              </Link>
+                Retry session check
+              </button>
+            ) : isStudent || isAgency ? (
+              <div className="mt-2 border-t border-gray-100 pt-4">
+                <p className="mb-3 break-words px-3 text-sm font-semibold text-slate-800">
+                  {isAgency ? agencyAccountName || user.name || 'Agency account' : user.name || 'Student account'}
+                </p>
+                {isAgency ? (
+                  <>
+                      <Link
+                      to="/agency/dashboard"
+                      onClick={closeMenus}
+                        className="mb-2 flex w-full items-center justify-center rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-[#075C36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                    >
+                      Agency dashboard
+                    </Link>
+                      <Link
+                      to="/agency/profile"
+                      onClick={closeMenus}
+                        className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                    >
+                      Business profile
+                    </Link>
+                    {agencyIsApproved && (
+                      <Link
+                        to="/agency/enquiries"
+                        onClick={closeMenus}
+                        className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                      >
+                        My enquiries
+                      </Link>
+                    )}
+                    <Link
+                      to="/agency/application-status"
+                      onClick={closeMenus}
+                      className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                    >
+                      Application status
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      to="/student/profile"
+                      onClick={closeMenus}
+                      className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700"
+                    >
+                      Profile
+                    </Link>
+                    <Link
+                      to="/student/dashboard"
+                      onClick={closeMenus}
+                      className="mb-2 flex w-full items-center justify-center rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-[#075C36]"
+                    >
+                      Student dashboard
+                    </Link>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800 disabled:opacity-60"
+                >
+                  <LogOut size={16} />
+                  {loggingOut ? 'Logging out…' : 'Log out'}
+                </button>
+              </div>
+            ) : (
+              <div className="mt-2 flex gap-3 border-t border-gray-100 pt-4">
+                <Link
+                  to="/login"
+                  onClick={closeMenus}
+                  className="flex-1 rounded-lg border border-gray-200 px-4 py-2.5 text-center text-sm font-medium text-slate-700"
+                >
+                  Login
+                </Link>
 
-              <Link
-                to="/register"
-                onClick={closeMenus}
-                className="flex-1 rounded-lg bg-[#0B603A] px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-[#084B2D]"
-              >
-                Sign Up
-              </Link>
-            </div>
+                <Link
+                  to="/register"
+                  onClick={closeMenus}
+                  className="flex-1 rounded-lg bg-[#0B603A] px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-[#084B2D]"
+                >
+                  Sign Up
+                </Link>
+              </div>
+            )}
+            {logoutError && <p className="mt-3 text-sm text-red-700" role="alert">{logoutError}</p>}
           </div>
         </div>
       )}

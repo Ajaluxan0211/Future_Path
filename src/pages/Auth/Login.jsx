@@ -6,7 +6,6 @@ import {
   EyeOff,
   GraduationCap,
   Building2,
-  ShieldCheck,
 } from "lucide-react";
 import API_BASE_URL from "../../config/api";
 import useAuth from "../../auth/useAuth";
@@ -16,41 +15,10 @@ const API_URL = `${API_BASE_URL}/api`;
 const roles = [
   { id: "student", label: "Student", icon: GraduationCap },
   { id: "agency", label: "Agency", icon: Building2 },
-  { id: "admin", label: "Admin", icon: ShieldCheck },
 ];
 
-function getSafeStudentDestination(from) {
-  const candidate = typeof from === "string"
-    ? from
-    : from?.pathname
-      ? `${from.pathname}${from.search || ""}${from.hash || ""}`
-      : "";
-
-  if (!candidate.startsWith("/") || candidate.startsWith("//")) {
-    return "/student/dashboard";
-  }
-
-  try {
-    const destination = new URL(candidate, window.location.origin);
-    const destinationPath = destination.pathname.toLowerCase();
-    if (
-      destination.origin !== window.location.origin ||
-      /^\/(admin|agency)(\/|$)/.test(destinationPath) ||
-      destinationPath === "/login" ||
-      destinationPath === "/register" ||
-      destinationPath.startsWith("/register/") ||
-      destinationPath === "/admin-register"
-    ) {
-      return "/student/dashboard";
-    }
-    return `${destination.pathname}${destination.search}${destination.hash}`;
-  } catch {
-    return "/student/dashboard";
-  }
-}
-
-function getSafeAgencyDestination(from) {
-  const defaultDestination = "/agency/dashboard";
+function getSafeDestination(from, role) {
+  const defaultDestination = "/";
   const candidate = typeof from === "string"
     ? from
     : from?.pathname
@@ -63,15 +31,20 @@ function getSafeAgencyDestination(from) {
 
   try {
     const destination = new URL(candidate, window.location.origin);
-    const allowedAgencyPaths = new Set([
-      "/agency/dashboard",
-      "/agency/application-status",
-      "/agency/profile",
-      "/agency/enquiries",
-    ]);
+    const destinationPath = destination.pathname.toLowerCase();
+    const privatePath = role === "agency" ? "/agency" : "/student";
+    const allowedPrivatePaths = role === "agency"
+      ? new Set(["/agency/application-status", "/agency/profile", "/agency/enquiries"])
+      : new Set(["/student/profile", "/student/enquiries"]);
+    const isPrivatePath = destinationPath === privatePath || destinationPath.startsWith(`${privatePath}/`);
     if (
       destination.origin !== window.location.origin ||
-      !allowedAgencyPaths.has(destination.pathname)
+      /^\/admin(\/|$)/.test(destinationPath) ||
+      ["/login", "/register", "/forgot-password", "/reset-password", "/admin-register"].includes(destinationPath) ||
+      destinationPath.startsWith("/register/") ||
+      (isPrivatePath && !allowedPrivatePaths.has(destinationPath)) ||
+      (role === "student" && /^\/agency(\/|$)/.test(destinationPath)) ||
+      (role === "agency" && /^\/student(\/|$)/.test(destinationPath))
     ) {
       return defaultDestination;
     }
@@ -86,7 +59,7 @@ export default function Login() {
   const location = useLocation();
   const { setAuthenticatedUser } = useAuth();
 
-  const [role, setRole] = useState("student");
+  const [role, setRole] = useState(location.state?.role === "agency" ? "agency" : "student");
   const [email, setEmail] = useState(location.state?.email || "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -118,6 +91,7 @@ export default function Login() {
           "Content-Type": "application/json",
         },
         credentials: "include",
+        cache: "no-store",
         body: JSON.stringify({
           email: normalizedEmail,
           password,
@@ -145,10 +119,6 @@ export default function Login() {
         throw new Error("The server did not return the account details.");
       }
 
-      if (role === "admin" && data.user.role !== "ADMIN") {
-        throw new Error("Administrator access is required.");
-      }
-
       if (role === "agency" && data.user.role !== "AGENCY") {
         throw new Error("An agency account is required.");
       }
@@ -159,13 +129,7 @@ export default function Login() {
 
       setAuthenticatedUser(data.user);
 
-      if (role === "admin") {
-        navigate("/admin", { replace: true });
-      } else if (role === "agency") {
-        navigate(getSafeAgencyDestination(location.state?.from), { replace: true });
-      } else {
-        navigate(getSafeStudentDestination(location.state?.from), { replace: true });
-      }
+      navigate(getSafeDestination(location.state?.from, role), { replace: true });
     } catch (err) {
       setError(
         err.message === "Failed to fetch"
@@ -195,7 +159,7 @@ export default function Login() {
         </div>
 
         <section className="w-full max-w-[480px] rounded-2xl border border-[#E0E5E9] bg-white px-6 py-8 shadow-sm sm:px-11 sm:py-10">
-          <div className="mb-7 grid grid-cols-3 gap-1 rounded-xl bg-[#F1F2F5] p-1">
+          <div className="mb-7 grid grid-cols-2 gap-1 rounded-xl bg-[#F1F2F5] p-1">
             {roles.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -311,7 +275,6 @@ export default function Login() {
         <p className="mt-4 text-center text-xs text-[#98A2B3]">
           {role === "student" && "Signing in as a student or individual."}
           {role === "agency" && "Signing in as an agency or consultant."}
-          {role === "admin" && "Administrator access to FuturePath."}
         </p>
       </main>
     </div>

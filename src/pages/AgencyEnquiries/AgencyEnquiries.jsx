@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Inbox, RefreshCw } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
@@ -63,7 +63,7 @@ function EnquirySkeleton() {
           <div className="mt-5 h-16 rounded bg-slate-100" />
         </div>
       ))}
-      <span className="sr-only">Loading enquiries…</span>
+      <span className="sr-only">Loading enquiriesâ€¦</span>
     </div>
   )
 }
@@ -115,6 +115,7 @@ export default function AgencyEnquiries() {
         const response = await fetch(`${ENQUIRIES_API}?${query}`, {
           method: 'GET',
           credentials: 'include',
+          cache: 'no-store',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         })
@@ -156,6 +157,7 @@ export default function AgencyEnquiries() {
         const response = await fetch(`${ENQUIRIES_API}/${encodeURIComponent(selectedId)}`, {
           method: 'GET',
           credentials: 'include',
+          cache: 'no-store',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         })
@@ -209,6 +211,7 @@ export default function AgencyEnquiries() {
       const response = await fetch(`${ENQUIRIES_API}/${encodeURIComponent(selectedEnquiry.id)}/status`, {
         method: 'PATCH',
         credentials: 'include',
+        cache: 'no-store',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: action.status }),
       })
@@ -235,16 +238,16 @@ export default function AgencyEnquiries() {
     <main className="mx-auto min-w-0 max-w-5xl space-y-5" aria-labelledby="agency-enquiries-title">
       <header className="flex min-w-0 flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-[#075C36]">Agency workspace</p>
+          <p className="text-sm font-semibold text-[#075C36]">Agency account</p>
           <h1 id="agency-enquiries-title" className="mt-1 break-words text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            My enquiries
+            Received enquiries
           </h1>
           <p className="mt-2 max-w-2xl break-words text-sm leading-6 text-slate-500">
             Review enquiries addressed to your approved agency and update their handling status.
           </p>
         </div>
-        <Link to="/agency/dashboard" className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-[#075C36] hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">
-          <ArrowLeft size={15} /> Dashboard
+        <Link to="/agency/profile" className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-semibold text-[#075C36] hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">
+          <ArrowLeft size={15} /> Profile settings
         </Link>
       </header>
 
@@ -382,7 +385,7 @@ export default function AgencyEnquiries() {
               {NEXT_STATUS_ACTION[selectedEnquiry.status] && (
                 <div className="mt-5 flex min-w-0 flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
                   <button type="button" onClick={updateStatus} disabled={updating} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#0B603A] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#084B2D] disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">
-                    {updating ? 'Saving…' : NEXT_STATUS_ACTION[selectedEnquiry.status].label}
+                    {updating ? 'Savingâ€¦' : NEXT_STATUS_ACTION[selectedEnquiry.status].label}
                   </button>
                   <p className="min-w-0 flex-1 basis-full text-xs leading-5 text-slate-500">
                     Updating status records handling progress only. It does not send a reply, email or notification.

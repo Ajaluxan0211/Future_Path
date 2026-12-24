@@ -10,6 +10,7 @@ async function requestAgencyData(path, options = {}) {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...requestOptions,
       credentials,
+      ...(credentials === 'include' ? { cache: 'no-store' } : {}),
       headers: {
         Accept: 'application/json',
         ...headers,

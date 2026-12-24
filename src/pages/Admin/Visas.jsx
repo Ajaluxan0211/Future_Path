@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   Archive,
@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import API_URL from '../../config/api'
+import useDialogFocus from '../../hooks/useDialogFocus'
 
 const pageSize = 15
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-[#087653] focus:ring-2 focus:ring-[#087653]/10'
@@ -34,6 +35,7 @@ async function apiRequest(path, options = {}) {
     response = await fetch(API_URL + path, {
       ...options,
       credentials: 'include',
+      cache: 'no-store',
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         ...options.headers,
@@ -135,16 +137,16 @@ function toForm(visa) {
 }
 
 function formatProcessing(visa) {
-  if (visa.processingMin == null && visa.processingMax == null) return '—'
+  if (visa.processingMin == null && visa.processingMax == null) return 'â€”'
   const min = visa.processingMin
   const max = visa.processingMax ?? min
-  const range = min === max ? String(min) : String(min) + '–' + String(max)
+  const range = min === max ? String(min) : String(min) + 'â€“' + String(max)
   const unit = (visa.processingUnit || '').toLowerCase()
   return range + (unit ? ' ' + unit + (min === 1 && max === 1 ? '' : 's') : '')
 }
 
 function formatFee(visa) {
-  if (visa.feeAmount == null) return '—'
+  if (visa.feeAmount == null) return 'â€”'
   return (visa.feeCurrency || '') + ' ' + Number(visa.feeAmount).toLocaleString()
 }
 
@@ -291,6 +293,8 @@ export default function Visas() {
     setShowAddForm(false)
   }
 
+  const editorDialogRef = useDialogFocus(Boolean(selectedVisa), closeEditor)
+
   function updateSelected(field, value) {
     setSelectedVisa((current) => ({ ...current, [field]: value }))
   }
@@ -427,7 +431,7 @@ export default function Visas() {
 
   async function archiveVisa(visa) {
     const confirmed = window.confirm(
-      'Archive “' + visa.name + '”? It will be hidden from public visa listings.',
+      'Archive â€œ' + visa.name + 'â€? It will be hidden from public visa listings.',
     )
     if (!confirmed) return
     setNotice(null)
@@ -528,10 +532,10 @@ export default function Visas() {
       </div>
 
       <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard icon={FileText} label="Total Visa Types" value={metrics ? metrics.total.toLocaleString() : '—'} note="All statuses" />
-        <StatCard icon={AlertTriangle} label="Draft Visa Types" value={metrics ? metrics.drafts.toLocaleString() : '—'} note="Needs review" iconColor="bg-amber-100 text-amber-800" />
-        <StatCard icon={TrendingUp} label="Published Visa Types" value={metrics ? metrics.published.toLocaleString() : '—'} note="Publicly eligible" iconColor="bg-blue-100 text-blue-700" />
-        <StatCard icon={Archive} label="Archived Visa Types" value={metrics ? metrics.archived.toLocaleString() : '—'} note="Hidden from public" iconColor="bg-slate-100 text-slate-700" />
+        <StatCard icon={FileText} label="Total Visa Types" value={metrics ? metrics.total.toLocaleString() : 'â€”'} note="All statuses" />
+        <StatCard icon={AlertTriangle} label="Draft Visa Types" value={metrics ? metrics.drafts.toLocaleString() : 'â€”'} note="Needs review" iconColor="bg-amber-100 text-amber-800" />
+        <StatCard icon={TrendingUp} label="Published Visa Types" value={metrics ? metrics.published.toLocaleString() : 'â€”'} note="Publicly eligible" iconColor="bg-blue-100 text-blue-700" />
+        <StatCard icon={Archive} label="Archived Visa Types" value={metrics ? metrics.archived.toLocaleString() : 'â€”'} note="Hidden from public" iconColor="bg-slate-100 text-slate-700" />
       </div>
 
       {notice && (
@@ -571,7 +575,7 @@ export default function Visas() {
         </select>
         <select value={sortBy} onChange={(event) => changeFilter(setSortBy, event.target.value)} className={inputClass} aria-label="Sort visa records">
           <option value="recent">Recently Updated</option>
-          <option value="name">Name A–Z</option>
+          <option value="name">Name Aâ€“Z</option>
           <option value="category">Category</option>
         </select>
         <button onClick={resetFilters} className={inputClass + ' px-3'}>Clear Filters</button>
@@ -602,7 +606,7 @@ export default function Visas() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">Loading visa records…</td></tr>
+                <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">Loading visa recordsâ€¦</td></tr>
               ) : visas.length === 0 ? (
                 <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">No visa types match your filters.</td></tr>
               ) : visas.map((visa) => (
@@ -610,12 +614,12 @@ export default function Visas() {
                   <td className="px-3 py-3.5">
                     <p className="max-w-48 font-semibold text-slate-900">{visa.name}</p>
                     <p className="mt-1 text-[10px] text-slate-500">
-                      {(visa.requirements || []).filter((item) => item.kind === 'REQUIREMENT').length} requirements · {(visa.requirements || []).filter((item) => item.kind === 'DOCUMENT').length} documents · {(visa.steps || []).length} steps
+                      {(visa.requirements || []).filter((item) => item.kind === 'REQUIREMENT').length} requirements Â· {(visa.requirements || []).filter((item) => item.kind === 'DOCUMENT').length} documents Â· {(visa.steps || []).length} steps
                     </p>
                   </td>
                   <td className="px-3 py-3.5">
                     {visa.country?.flag && <span className="mr-1.5">{visa.country.flag}</span>}
-                    {visa.country?.name || '—'}
+                    {visa.country?.name || 'â€”'}
                     {visa.country?.status === 'INACTIVE' && <span className="mt-1 block text-[10px] text-amber-700">Inactive country</span>}
                   </td>
                   <td className="px-3 py-3.5">
@@ -623,9 +627,9 @@ export default function Visas() {
                   </td>
                   <td className="px-3 py-3.5 font-medium">{formatFee(visa)}</td>
                   <td className="px-3 py-3.5">{formatProcessing(visa)}</td>
-                  <td className="max-w-[190px] px-3 py-3.5 text-slate-600">{visa.workRights || '—'}</td>
+                  <td className="max-w-[190px] px-3 py-3.5 text-slate-600">{visa.workRights || 'â€”'}</td>
                   <td className="px-3 py-3.5 text-slate-600">
-                    {(visa.requirements || []).length} items · {(visa.steps || []).length} steps
+                    {(visa.requirements || []).length} items Â· {(visa.steps || []).length} steps
                   </td>
                   <td className="px-3 py-3.5">
                     <span className={'rounded-full px-2 py-1 text-[10px] font-semibold ' + (visa.status === 'PUBLISHED' ? 'bg-emerald-100 text-emerald-800' : visa.status === 'ARCHIVED' ? 'bg-slate-200 text-slate-700' : 'bg-amber-100 text-amber-800')}>
@@ -650,7 +654,7 @@ export default function Visas() {
           </table>
         </div>
         <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-          <span>Showing {rangeStart}–{rangeEnd} of {pagination.total.toLocaleString()} visa types</span>
+          <span>Showing {rangeStart}â€“{rangeEnd} of {pagination.total.toLocaleString()} visa types</span>
           <div className="flex items-center gap-2">
             <button disabled={page <= 1 || loading} onClick={() => { setPage((current) => current - 1); setLoading(true) }} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40" aria-label="Previous page"><ChevronLeft size={14} /></button>
             <span className="rounded-lg bg-[#075b3b] px-3 py-2 font-semibold text-white">{page} / {totalPages}</span>
@@ -661,16 +665,16 @@ export default function Visas() {
 
       {selectedVisa && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <button type="button" aria-label="Close visa editor" onClick={closeEditor} className="absolute inset-0 bg-slate-950/30" />
-          <aside className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+          <button type="button" aria-label="Close visa editor" aria-hidden="true" tabIndex={-1} onClick={closeEditor} className="absolute inset-0 bg-slate-950/30" />
+          <aside ref={editorDialogRef} role="dialog" aria-modal="true" aria-labelledby="visa-editor-title" tabIndex={-1} className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-[#f3f6ff] px-5 py-4">
               <div>
-                <h2 className="font-bold text-slate-900">{showAddForm ? 'Add Visa Type' : 'Edit Visa Type'}</h2>
+                <h2 id="visa-editor-title" className="font-bold text-slate-900">{showAddForm ? 'Add Visa Type' : 'Edit Visa Type'}</h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {showAddForm ? 'New records are saved as drafts.' : 'Update verified visa information.'}
                 </p>
               </div>
-              <button onClick={closeEditor} aria-label="Close panel" className="rounded-lg p-2 hover:bg-white"><X size={18} /></button>
+              <button type="button" onClick={closeEditor} aria-label="Close panel" className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"><X size={18} /></button>
             </div>
 
             <form onSubmit={saveVisa} className="flex min-h-0 flex-1 flex-col">
@@ -689,7 +693,7 @@ export default function Visas() {
                         <option value={selectedCountry.id} disabled>{selectedCountry.name} (inactive)</option>
                       )}
                     </select>
-                    {countriesLoading && <span className="mt-1 block text-[10px] text-slate-500">Loading active countries…</span>}
+                    {countriesLoading && <span className="mt-1 block text-[10px] text-slate-500">Loading active countriesâ€¦</span>}
                     {!countriesLoading && activeCountries.length === 0 && <span className="mt-1 block text-[10px] text-red-700">No active countries are available.</span>}
                   </div>
                   <div>
@@ -752,8 +756,8 @@ export default function Visas() {
                           <option value="DOCUMENT">Document</option>
                         </select>
                         <div className="flex gap-1">
-                          <button type="button" disabled={index === 0} onClick={() => moveChild('requirement', index, -1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move item up">↑</button>
-                          <button type="button" disabled={index === selectedVisa.requirements.length - 1} onClick={() => moveChild('requirement', index, 1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move item down">↓</button>
+                          <button type="button" disabled={index === 0} onClick={() => moveChild('requirement', index, -1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move item up">â†‘</button>
+                          <button type="button" disabled={index === selectedVisa.requirements.length - 1} onClick={() => moveChild('requirement', index, 1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move item down">â†“</button>
                           <button type="button" onClick={() => removeChild('requirement', index)} className="rounded-md px-2 text-red-700" aria-label="Delete item"><X size={15} /></button>
                         </div>
                       </div>
@@ -783,8 +787,8 @@ export default function Visas() {
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-semibold text-slate-600">Step {index + 1}</span>
                         <div className="flex gap-1">
-                          <button type="button" disabled={index === 0} onClick={() => moveChild('step', index, -1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move step up">↑</button>
-                          <button type="button" disabled={index === selectedVisa.steps.length - 1} onClick={() => moveChild('step', index, 1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move step down">↓</button>
+                          <button type="button" disabled={index === 0} onClick={() => moveChild('step', index, -1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move step up">â†‘</button>
+                          <button type="button" disabled={index === selectedVisa.steps.length - 1} onClick={() => moveChild('step', index, 1)} className="rounded-md px-2 text-slate-600 disabled:opacity-30" aria-label="Move step down">â†“</button>
                           <button type="button" onClick={() => removeChild('step', index)} className="rounded-md px-2 text-red-700" aria-label="Delete step"><X size={15} /></button>
                         </div>
                       </div>
@@ -814,7 +818,7 @@ export default function Visas() {
                 </button>
                 {selectedVisa.status !== 'ARCHIVED' && (
                   <button type="submit" disabled={saving} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#075b3b] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#06482f] disabled:opacity-50">
-                    <Check size={16} />{saving ? 'Saving…' : showAddForm ? 'Create Draft' : 'Save Changes'}
+                    <Check size={16} />{saving ? 'Savingâ€¦' : showAddForm ? 'Create Draft' : 'Save Changes'}
                   </button>
                 )}
               </div>

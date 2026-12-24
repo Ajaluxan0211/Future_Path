@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import API_BASE_URL from "../../config/api";
@@ -40,6 +40,7 @@ export default function AgencyApplicationStatus() {
         const response = await fetch(API_URL, {
           method: "GET",
           credentials: "include",
+          cache: "no-store",
           headers: { Accept: "application/json" },
           signal: controller.signal,
         });
@@ -88,7 +89,7 @@ export default function AgencyApplicationStatus() {
   return (
     <main className="mx-auto w-full min-w-0 max-w-3xl" aria-labelledby="agency-application-status-title">
       <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
-        <div className="mb-5 text-4xl">🏢</div>
+        <div className="mb-5 text-4xl">ðŸ¢</div>
 
         <h1 id="agency-application-status-title" className="break-words text-2xl font-bold text-slate-900 sm:text-3xl">
           Agency Application Status
@@ -96,7 +97,7 @@ export default function AgencyApplicationStatus() {
 
         {loading ? (
           <p className="mt-6 rounded-xl bg-slate-50 p-5 text-slate-600" role="status">
-            Loading your application status…
+            Loading your application statusâ€¦
           </p>
         ) : requiresLogin ? (
           <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-5" role="alert">
@@ -105,7 +106,7 @@ export default function AgencyApplicationStatus() {
             </p>
             <Link
               to="/login"
-              state={{ from: { pathname: "/agency/application-status" } }}
+              state={{ from: { pathname: "/agency/application-status" }, role: 'agency' }}
               className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-emerald-800 px-5 py-2.5 font-semibold text-white hover:bg-emerald-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
             >
               Log in

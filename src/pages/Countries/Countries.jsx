@@ -181,11 +181,11 @@ export default function Countries() {
               <label className="relative block min-w-0">
                 <span className="sr-only">Search countries</span>
                 <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search countries..." aria-label="Search countries" className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-emerald-600" />
+                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search countries..." aria-label="Search countries" className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1" />
               </label>
               <label className="min-w-0">
                 <span className="sr-only">Filter countries by region</span>
-                <select value={region} onChange={(event) => setRegion(event.target.value)} aria-label="Filter countries by region" className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-emerald-600">
+                <select value={region} onChange={(event) => setRegion(event.target.value)} aria-label="Filter countries by region" className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1">
                   <option value="">All regions</option>
                   {regions.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>

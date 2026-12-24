@@ -48,7 +48,7 @@ export default function Footer() {
               <ul className="space-y-1">
                 {group.links.map(({ to, label }) => (
                   <li key={to}>
-                    <Link to={to} className="inline-block max-w-full whitespace-normal break-words py-1 text-sm text-gray-400 transition-colors hover:text-white [overflow-wrap:anywhere]">
+                    <Link to={to} className="flex min-h-11 max-w-full items-center whitespace-normal break-words text-sm text-gray-400 transition-colors hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [overflow-wrap:anywhere]">
                       {label}
                     </Link>
                   </li>
@@ -58,7 +58,7 @@ export default function Footer() {
           ))}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-3 border-t border-gray-800 pt-5 text-xs text-gray-500 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-3 border-t border-gray-800 pt-5 text-xs text-gray-400 sm:flex-row sm:items-center sm:justify-between">
           <p className="break-words [overflow-wrap:anywhere]">© {new Date().getFullYear()} FuturePath.</p>
           <p>Privacy, terms and cookie policy pages are not available yet.</p>
         </div>

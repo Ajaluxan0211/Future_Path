@@ -26,15 +26,11 @@ export default function RequireStudent({ children }) {
   }
 
   if (status === 'unauthenticated' || !user) {
-    return <Navigate to="/login" replace state={{ from: location }} />
+    return <Navigate to="/login" replace state={{ from: location, role: 'student' }} />
   }
 
   if (user.role !== 'USER') {
-    const destination = user.role === 'ADMIN'
-      ? '/admin'
-      : user.role === 'AGENCY'
-        ? '/agency/application-status'
-        : '/'
+    const destination = user.role === 'ADMIN' ? '/admin' : '/'
     return <Navigate to={destination} replace />
   }
 

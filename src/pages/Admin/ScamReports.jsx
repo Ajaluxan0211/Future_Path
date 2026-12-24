@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -15,6 +15,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import API_URL from "../../config/api";
+import useDialogFocus from "../../hooks/useDialogFocus";
 
 const STATUS_LABELS = {
   NEW: "New",
@@ -118,6 +119,10 @@ export default function ScamReports() {
   const [selectedReport, setSelectedReport] = useState(null);
   const [showNote, setShowNote] = useState(false);
   const [caseNote, setCaseNote] = useState("");
+  const closeReportDetails = () => setSelectedReport(null);
+  const closeCaseNote = () => setShowNote(false);
+  const detailDialogRef = useDialogFocus(Boolean(selectedReport && !showNote), closeReportDetails);
+  const noteDialogRef = useDialogFocus(Boolean(showNote && selectedReport), closeCaseNote);
 
   // --------------------------------------------------
   // Load reports from PostgreSQL
@@ -130,6 +135,7 @@ export default function ScamReports() {
         {
           method: "GET",
           credentials: "include",
+          cache: "no-store",
         }
       );
 
@@ -183,6 +189,7 @@ export default function ScamReports() {
     fetch(`${API_URL}/api/scam-reports/admin`, {
       method: "GET",
       credentials: "include",
+      cache: "no-store",
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -253,6 +260,7 @@ export default function ScamReports() {
             "Content-Type": "application/json",
           },
           credentials: "include",
+          cache: "no-store",
           body: JSON.stringify({
             status: newStatus,
           }),
@@ -299,6 +307,7 @@ export default function ScamReports() {
             "Content-Type": "application/json",
           },
           credentials: "include",
+          cache: "no-store",
           body: JSON.stringify({
             adminNote: caseNote.trim(),
           }),
@@ -345,6 +354,7 @@ export default function ScamReports() {
             "Content-Type": "application/json",
           },
           credentials: "include",
+          cache: "no-store",
           body: JSON.stringify({ priority }),
         }
       );
@@ -607,7 +617,7 @@ export default function ScamReports() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search agency, keyword or location..."
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-700"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-emerald-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
             />
           </label>
 
@@ -743,7 +753,7 @@ export default function ScamReports() {
                   </div>
 
                   <p className="ml-4 mt-2 text-[11px] text-slate-500">
-                    Reported by: {report.reporter} • {report.location} •{" "}
+                    Reported by: {report.reporter} â€¢ {report.location} â€¢{" "}
                     {report.time}
                   </p>
 
@@ -853,14 +863,16 @@ export default function ScamReports() {
           <button
             type="button"
             aria-label="Close report details"
-            onClick={() => setSelectedReport(null)}
+            aria-hidden="true"
+            tabIndex={-1}
+            onClick={closeReportDetails}
             className="absolute inset-0 cursor-default"
           />
 
-          <aside className="relative z-10 flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
+          <aside ref={detailDialogRef} role="dialog" aria-modal="true" aria-labelledby="scam-report-details-title" tabIndex={-1} className="relative z-10 flex h-full w-full max-w-lg flex-col bg-white shadow-2xl">
             <header className="flex items-center justify-between border-b border-slate-100 px-5 py-5">
               <div>
-                <h2 className="text-lg font-bold">Report Details</h2>
+                <h2 id="scam-report-details-title" className="text-lg font-bold">Report Details</h2>
                 <p className="mt-1 text-xs text-slate-500">
                   Report #{selectedReport.id}
                 </p>
@@ -868,8 +880,8 @@ export default function ScamReports() {
 
               <button
                 type="button"
-                onClick={() => setSelectedReport(null)}
-                className="rounded-lg p-2 hover:bg-slate-100"
+                onClick={closeReportDetails}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
                 aria-label="Close"
               >
                 <X size={20} />
@@ -991,10 +1003,10 @@ export default function ScamReports() {
       {/* Case note modal */}
       {showNote && selectedReport && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl">
+          <div ref={noteDialogRef} role="dialog" aria-modal="true" aria-labelledby="scam-note-title" tabIndex={-1} className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-bold">Add Case Note</h2>
+                <h2 id="scam-note-title" className="text-lg font-bold">Add Case Note</h2>
                 <p className="mt-1 text-sm text-slate-500">
                   {selectedReport.agency}
                 </p>
@@ -1002,8 +1014,8 @@ export default function ScamReports() {
 
               <button
                 type="button"
-                onClick={() => setShowNote(false)}
-                className="rounded-lg p-2 hover:bg-slate-100"
+                onClick={closeCaseNote}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
                 aria-label="Close note form"
               >
                 <X size={18} />
@@ -1025,8 +1037,8 @@ export default function ScamReports() {
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowNote(false)}
-                className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                onClick={closeCaseNote}
+                className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
               >
                 Cancel
               </button>

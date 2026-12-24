@@ -269,7 +269,7 @@ export default function Visas() {
                 onChange={(event) => { setSearch(event.target.value); setPage(1) }}
                 placeholder="Search visa name or information..."
                 aria-label="Search visas"
-                className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-800 outline-none transition-colors focus:border-green-700"
+                className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-800 outline-none transition-colors focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
               />
             </label>
 
@@ -280,7 +280,7 @@ export default function Visas() {
                 onChange={(event) => changeCountry(event.target.value)}
                 disabled={countriesLoading || Boolean(countriesError)}
                 aria-label="Filter by country"
-                className="min-w-0 max-w-full w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-green-700 disabled:bg-gray-50"
+                className="min-w-0 max-w-full w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1 disabled:bg-gray-50"
               >
                 <option value="">All active countries</option>
                 {countries.map((country) => <option key={country.id} value={country.id}>{country.name}</option>)}
@@ -295,7 +295,7 @@ export default function Visas() {
                 onChange={(event) => { setCategory(event.target.value); setPage(1) }}
                 placeholder="Visa category..."
                 aria-label="Filter by exact visa category"
-                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-green-700"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
               />
               <datalist id="visa-category-options">
                 {categories.map((item) => <option key={item} value={item} />)}

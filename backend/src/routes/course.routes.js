@@ -1,6 +1,8 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { withAdminAuditTransaction } from "../services/adminAudit.js";
+import { changedFieldNames, sameIdSet } from "../services/adminMutationMetadata.js";
 import {
   paginationResponse,
   parseCatalogStatus,
@@ -15,6 +17,13 @@ import {
 
 const publicRoutes = express.Router();
 const adminRoutes = express.Router();
+const NOT_FOUND = "ADMIN_AUDIT_MUTATION_NOT_FOUND";
+
+function controlError(code, message = code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
 const catalogFields = {
   country: { select: { id: true, name: true, code: true } },
   universities: {
@@ -117,11 +126,11 @@ function validateCourse(body, partial = false) {
   return { data, universityIds: universities.value };
 }
 
-async function validateCountryAndUniversities(countryId, universityIds) {
-  const country = await prisma.country.findUnique({ where: { id: countryId }, select: { id: true } });
+async function validateCountryAndUniversities(database, countryId, universityIds) {
+  const country = await database.country.findUnique({ where: { id: countryId }, select: { id: true } });
   if (!country) return "countryId does not match an existing country.";
   if (!universityIds?.length) return null;
-  const universities = await prisma.university.findMany({ where: { id: { in: universityIds }, countryId }, select: { id: true } });
+  const universities = await database.university.findMany({ where: { id: { in: universityIds }, countryId }, select: { id: true } });
   return universities.length === universityIds.length ? null : "All universityIds must refer to universities in the course country.";
 }
 
@@ -167,53 +176,94 @@ adminRoutes.get("/:id", async (req, res) => {
   } catch (error) { return sendPrismaError(res, error, "Admin course detail error:"); }
 });
 
-adminRoutes.post("/", async (req, res) => {
-  const { data, universityIds, error } = validateCourse(req.body ?? {});
-  if (error) return res.status(400).json({ success: false, message: error });
-  if (req.body?.status !== undefined && String(req.body.status).toUpperCase() !== "DRAFT") return res.status(400).json({ success: false, message: "New course records must start in DRAFT status." });
-  try {
-    const relationError = await validateCountryAndUniversities(data.countryId, universityIds);
-    if (relationError) return res.status(400).json({ success: false, message: relationError });
-    const course = await prisma.course.create({
-      data: { ...data, universities: { create: (universityIds ?? []).map((universityId) => ({ university: { connect: { id: universityId } } })) } },
-      include: adminCatalogFields,
-    });
-    return res.status(201).json({ success: true, course });
-  } catch (err) { return sendPrismaError(res, err, "Admin course create error:"); }
-});
+export function createAdminCourseMutationHandlers({ db = prisma, auditTransaction = withAdminAuditTransaction } = {}) {
+  return {
+    create: async (req, res) => {
+      const { data, universityIds, error } = validateCourse(req.body ?? {});
+      if (error) return res.status(400).json({ success: false, message: error });
+      if (req.body?.status !== undefined && String(req.body.status).toUpperCase() !== "DRAFT") return res.status(400).json({ success: false, message: "New course records must start in DRAFT status." });
+      try {
+        const course = await auditTransaction(db, req, async (transaction, audit) => {
+          const relationError = await validateCountryAndUniversities(transaction, data.countryId, universityIds);
+          if (relationError) throw controlError("ADMIN_AUDIT_VALIDATION", relationError);
+          const created = await transaction.course.create({
+            data: { ...data, universities: { create: (universityIds ?? []).map((universityId) => ({ university: { connect: { id: universityId } } })) } },
+            include: adminCatalogFields,
+          });
+          await audit.record({ action: "course.create", resourceType: "COURSE", resourceId: created.id, metadata: { status: created.status } });
+          return created;
+        });
+        return res.status(201).json({ success: true, course });
+      } catch (error) {
+        if (error?.code === "ADMIN_AUDIT_VALIDATION") return res.status(400).json({ success: false, message: error.message });
+        return sendPrismaError(res, error, "Admin course create error:");
+      }
+    },
+    update: async (req, res) => {
+      const { data, universityIds, error } = validateCourse(req.body ?? {}, true);
+      if (error) return res.status(400).json({ success: false, message: error });
+      if (req.body?.status !== undefined) {
+        const status = parseCatalogStatus(req.body.status);
+        if (status.error) return res.status(400).json({ success: false, message: status.error });
+        data.status = status.value;
+      }
+      try {
+        const course = await auditTransaction(db, req, async (transaction, audit) => {
+          const existing = await transaction.course.findUnique({ where: { id: req.params.id }, include: { universities: { select: { universityId: true } } } });
+          if (!existing) throw controlError(NOT_FOUND);
+          const countryId = data.countryId ?? existing.countryId;
+          const nextUniversityIds = universityIds ?? existing.universities.map((relation) => relation.universityId);
+          const relationError = await validateCountryAndUniversities(transaction, countryId, nextUniversityIds);
+          if (relationError) throw controlError("ADMIN_AUDIT_VALIDATION", relationError);
+          const tuitionAmount = data.tuitionAmount !== undefined ? data.tuitionAmount : existing.tuitionAmount;
+          const tuitionCurrency = data.tuitionCurrency !== undefined ? data.tuitionCurrency : existing.tuitionCurrency;
+          if ((tuitionAmount != null) !== (tuitionCurrency != null)) throw controlError("ADMIN_AUDIT_VALIDATION", "tuitionAmount and tuitionCurrency must be provided together.");
+          const durationMin = data.durationMin !== undefined ? data.durationMin : existing.durationMin;
+          const durationMax = data.durationMax !== undefined ? data.durationMax : existing.durationMax;
+          if (durationMin != null && durationMax != null && Number(durationMin) > Number(durationMax)) throw controlError("ADMIN_AUDIT_VALIDATION", "durationMin cannot exceed durationMax.");
 
-adminRoutes.patch("/:id", async (req, res) => {
-  const { data, universityIds, error } = validateCourse(req.body ?? {}, true);
-  if (error) return res.status(400).json({ success: false, message: error });
-  if (req.body?.status !== undefined) {
-    const status = parseCatalogStatus(req.body.status);
-    if (status.error) return res.status(400).json({ success: false, message: status.error });
-    data.status = status.value;
-  }
-  try {
-    const current = await prisma.course.findUnique({ where: { id: req.params.id }, select: { countryId: true, tuitionAmount: true, tuitionCurrency: true, durationMin: true, durationMax: true, universities: { select: { universityId: true } } } });
-    if (!current) return res.status(404).json({ success: false, message: "Course not found." });
-    const countryId = data.countryId ?? current.countryId;
-    const nextUniversityIds = universityIds ?? current.universities.map((relation) => relation.universityId);
-    const relationError = await validateCountryAndUniversities(countryId, nextUniversityIds);
-    if (relationError) return res.status(400).json({ success: false, message: relationError });
-    const tuitionAmount = data.tuitionAmount !== undefined ? data.tuitionAmount : current.tuitionAmount;
-    const tuitionCurrency = data.tuitionCurrency !== undefined ? data.tuitionCurrency : current.tuitionCurrency;
-    if ((tuitionAmount != null) !== (tuitionCurrency != null)) return res.status(400).json({ success: false, message: "tuitionAmount and tuitionCurrency must be provided together." });
-    const durationMin = data.durationMin !== undefined ? data.durationMin : current.durationMin;
-    const durationMax = data.durationMax !== undefined ? data.durationMax : current.durationMax;
-    if (durationMin != null && durationMax != null && Number(durationMin) > Number(durationMax)) return res.status(400).json({ success: false, message: "durationMin cannot exceed durationMax." });
-    if (universityIds !== undefined) data.universities = { deleteMany: {}, create: universityIds.map((universityId) => ({ university: { connect: { id: universityId } } })) };
-    const course = await prisma.course.update({ where: { id: req.params.id }, data, include: adminCatalogFields });
-    return res.json({ success: true, course });
-  } catch (err) { return sendPrismaError(res, err, "Admin course update error:"); }
-});
+          const scalarData = { ...data };
+          const changedFields = changedFieldNames(existing, scalarData);
+          const previousUniversityIds = existing.universities.map((relation) => relation.universityId);
+          if (universityIds !== undefined && !sameIdSet(previousUniversityIds, universityIds)) changedFields.push("universities");
+          if (universityIds !== undefined) data.universities = { deleteMany: {}, create: universityIds.map((universityId) => ({ university: { connect: { id: universityId } } })) };
+          const updated = await transaction.course.update({ where: { id: req.params.id }, data, include: adminCatalogFields });
+          const metadata = { changedFields };
+          if (changedFields.includes("status")) {
+            metadata.previousStatus = existing.status;
+            metadata.newStatus = updated.status;
+          }
+          await audit.record({ action: "course.update", resourceType: "COURSE", resourceId: existing.id, metadata });
+          return updated;
+        });
+        return res.json({ success: true, course });
+      } catch (error) {
+        if (error?.code === NOT_FOUND || error?.code === "P2025") return res.status(404).json({ success: false, message: "Course not found." });
+        if (error?.code === "ADMIN_AUDIT_VALIDATION") return res.status(400).json({ success: false, message: error.message });
+        return sendPrismaError(res, error, "Admin course update error:");
+      }
+    },
+    archive: async (req, res) => {
+      try {
+        const course = await auditTransaction(db, req, async (transaction, audit) => {
+          const existing = await transaction.course.findUnique({ where: { id: req.params.id }, select: { id: true, status: true } });
+          if (!existing) throw controlError(NOT_FOUND);
+          const updated = await transaction.course.update({ where: { id: req.params.id }, data: { status: "ARCHIVED" } });
+          await audit.record({ action: "course.archive", resourceType: "COURSE", resourceId: existing.id, metadata: { previousStatus: existing.status, newStatus: updated.status } });
+          return updated;
+        });
+        return res.json({ success: true, course });
+      } catch (error) {
+        if (error?.code === NOT_FOUND || error?.code === "P2025") return res.status(404).json({ success: false, message: "Course not found." });
+        return sendPrismaError(res, error, "Admin course archive error:");
+      }
+    },
+  };
+}
 
-adminRoutes.delete("/:id", async (req, res) => {
-  try {
-    const course = await prisma.course.update({ where: { id: req.params.id }, data: { status: "ARCHIVED" } });
-    return res.json({ success: true, course });
-  } catch (error) { return sendPrismaError(res, error, "Admin course archive error:"); }
-});
+const courseMutationHandlers = createAdminCourseMutationHandlers();
+adminRoutes.post("/", courseMutationHandlers.create);
+adminRoutes.patch("/:id", courseMutationHandlers.update);
+adminRoutes.delete("/:id", courseMutationHandlers.archive);
 
 export { publicRoutes as courseRoutes, adminRoutes as adminCourseRoutes };

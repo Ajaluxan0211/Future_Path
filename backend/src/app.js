@@ -7,9 +7,11 @@ import process from "node:process";
 import prisma from "./lib/prisma.js";
 import { requireAuth, requireAdmin } from "./middleware/auth.js";
 import { createCsrfProtection } from "./middleware/csrf.js";
+import { privateResponseCacheProtection } from "./middleware/privateResponseCache.js";
+import { requestCorrelationMiddleware } from "./middleware/requestCorrelation.js";
 import authRoutes from "./routes/auth.routes.js";
 import agencyRoutes from "./routes/agency.routes.js";
-import reviewRoutes from './routes/review.routes.js'
+import reviewRoutes, { REVIEW_UNAVAILABLE_RESPONSE } from './routes/review.routes.js'
 import scamReportRoutes from "./routes/scamReport.routes.js";
 import storyRoutes from "./routes/story.routes.js";
 import countryRoutes from "./routes/country.routes.js";
@@ -20,9 +22,21 @@ import { scholarshipRoutes, adminScholarshipRoutes } from "./routes/scholarship.
 import { agencyEnquiryRoutes, adminAgencyEnquiryRoutes } from "./routes/agencyEnquiry.routes.js";
 import agencyPrivateEnquiryRoutes from "./routes/agencyPrivateEnquiry.routes.js";
 import adminDashboardRoutes from "./routes/adminDashboard.routes.js";
+import adminUserRoutes from "./routes/adminUser.routes.js";
+import adminAgencyDirectoryRoutes from "./routes/adminAgencyDirectory.routes.js";
+import adminAuditRoutes from "./routes/adminAudit.routes.js";
 import studentRoutes from "./routes/student.routes.js";
+import {
+  passwordRecoveryPreBodyRateLimit,
+  scamReportRateLimit,
+} from "./middleware/rateLimit.js";
+import passwordRecoveryRoutes from "./routes/passwordRecovery.routes.js";
 
 const app = express();
+app.use(requestCorrelationMiddleware);
+// Apply no-store before CORS, body parsing, rate limits and CSRF checks so all
+// private responses, including early rejection responses, are protected.
+app.use(privateResponseCacheProtection);
 
 const rawFrontendOrigins = process.env.FRONTEND_URL
   ?.split(",")
@@ -45,6 +59,27 @@ app.use(
   })
 );
 
+// Return the same documented unavailable response before CSRF/body parsing can
+// vary the disabled public review endpoint's response by request shape.
+app.use((req, res, next) => {
+  const isReviewEndpoint = req.path.startsWith("/api/reviews/agencies/");
+  if (isReviewEndpoint && ["GET", "POST"].includes(req.method)) {
+    return res.status(503).json(REVIEW_UNAVAILABLE_RESPONSE);
+  }
+  return next();
+});
+
+// Count every public scam-report POST before JSON parsing, including malformed
+// JSON. The limiter uses the direct socket peer and does not trust proxy headers.
+app.use(passwordRecoveryPreBodyRateLimit);
+app.use((req, res, next) => {
+  const normalizedPath = req.path.replace(/\/+$/, "") || "/";
+  if (req.method === "POST" && normalizedPath === "/api/scam-reports") {
+    return scamReportRateLimit(req, res, next);
+  }
+  return next();
+});
+
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 app.use(createCsrfProtection(allowedFrontendOrigins));
@@ -60,6 +95,7 @@ app.get("/", (_req, res) => {
 // Authentication routes
 // --------------------------------------------------
 app.use("/api/auth", authRoutes);
+app.use("/api/auth", passwordRecoveryRoutes);
 
 // --------------------------------------------------
 // Agency registration, document upload, review,
@@ -85,6 +121,9 @@ app.use("/api/admin/visas", adminVisaRoutes);
 app.use("/api/admin/scholarships", adminScholarshipRoutes);
 app.use("/api/admin/enquiries", adminAgencyEnquiryRoutes);
 app.use("/api/admin/dashboard", adminDashboardRoutes);
+app.use("/api/admin/users", adminUserRoutes);
+app.use("/api/admin/agencies", adminAgencyDirectoryRoutes);
+app.use("/api/admin/audit-logs", adminAuditRoutes);
 
 // --------------------------------------------------
 // Database connection test
@@ -112,90 +151,6 @@ app.get("/api/db-check", requireAuth, requireAdmin, async (_req, res) => {
     });
   }
 });
-
-// --------------------------------------------------
-// Admin: fetch registered users
-// GET /api/admin/users
-// Requires an authenticated administrator.
-// --------------------------------------------------
-app.get(
-  "/api/admin/users",
-  requireAuth,
-  requireAdmin,
-  async (_req, res) => {
-    try {
-      const users = await prisma.user.findMany({
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          createdAt: true,
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
-      });
-
-      const formattedUsers = users.map((user) => ({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-
-        role:
-          user.role === "ADMIN"
-            ? "Admin"
-            : user.role === "AGENCY"
-              ? "Agency"
-              : "Student",
-
-        createdAt: user.createdAt,
-
-        joined: user.createdAt.toLocaleDateString("en-US", {
-          month: "short",
-          day: "2-digit",
-          year: "numeric",
-        }),
-
-        lastActive: "Not available",
-        status: "Active",
-        verified: false,
-
-        initials: user.name
-          .split(" ")
-          .filter(Boolean)
-          .map((part) => part[0])
-          .join("")
-          .slice(0, 2)
-          .toUpperCase(),
-
-        color:
-          user.role === "ADMIN"
-            ? "bg-indigo-100 text-indigo-800"
-            : user.role === "AGENCY"
-              ? "bg-emerald-100 text-emerald-800"
-              : "bg-blue-100 text-blue-800",
-
-        searches: 0,
-        agencies: 0,
-        scamFlags: 0,
-        events: [],
-      }));
-
-      return res.json({
-        success: true,
-        users: formattedUsers,
-      });
-    } catch (error) {
-      console.error("Fetch admin users error:", error);
-
-      return res.status(500).json({
-        success: false,
-        message: "Failed to load users.",
-      });
-    }
-  }
-);
 
 // --------------------------------------------------
 // Unknown API routes — keep this at the end

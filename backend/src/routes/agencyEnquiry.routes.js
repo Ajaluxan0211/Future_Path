@@ -3,9 +3,50 @@ import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { agencyEnquiryRateLimit } from "../middleware/rateLimit.js";
 import { paginationResponse, parsePagination, parseString, sendPrismaError } from "../lib/catalog.js";
+import { withAdminAuditTransaction } from "../services/adminAudit.js";
 
 const publicRoutes = express.Router();
 const adminRoutes = express.Router();
+const NOT_FOUND = "ADMIN_AUDIT_MUTATION_NOT_FOUND";
+
+function controlError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+export function createAdminEnquiryStatusHandler({ db = prisma, auditTransaction = withAdminAuditTransaction } = {}) {
+  return async (req, res) => {
+    const status = String(req.body?.status ?? "").toUpperCase();
+    if (!["NEW", "IN_PROGRESS", "RESPONDED", "CLOSED", "SPAM"].includes(status)) {
+      return res.status(400).json({ success: false, message: "Invalid enquiry status." });
+    }
+
+    try {
+      const enquiry = await auditTransaction(db, req, async (transaction, audit) => {
+        const existing = await transaction.agencyEnquiry.findUnique({ where: { id: req.params.id } });
+        if (!existing) throw controlError(NOT_FOUND);
+        const updated = await transaction.agencyEnquiry.update({
+          where: { id: req.params.id },
+          data: { status },
+        });
+        await audit.record({
+          action: "enquiry.status.change",
+          resourceType: "AGENCY_ENQUIRY",
+          resourceId: existing.id,
+          metadata: { previousStatus: existing.status, newStatus: updated.status },
+        });
+        return updated;
+      });
+      return res.json({ success: true, enquiry });
+    } catch (error) {
+      if (error?.code === NOT_FOUND || error?.code === "P2025") {
+        return res.status(404).json({ success: false, message: "Enquiry not found." });
+      }
+      return sendPrismaError(res, error, "Admin enquiry status update error:");
+    }
+  };
+}
 
 function optionalAuth(req, res, next) {
   const hasBearer = req.headers.authorization?.startsWith("Bearer ");
@@ -102,17 +143,6 @@ adminRoutes.get("/:id", async (req, res) => {
   }
 });
 
-adminRoutes.patch("/:id/status", async (req, res) => {
-  const status = String(req.body?.status ?? "").toUpperCase();
-  if (!["NEW", "IN_PROGRESS", "RESPONDED", "CLOSED", "SPAM"].includes(status)) {
-    return res.status(400).json({ success: false, message: "Invalid enquiry status." });
-  }
-  try {
-    const enquiry = await prisma.agencyEnquiry.update({ where: { id: req.params.id }, data: { status } });
-    return res.json({ success: true, enquiry });
-  } catch (error) {
-    return sendPrismaError(res, error, "Admin enquiry status update error:");
-  }
-});
+adminRoutes.patch("/:id/status", createAdminEnquiryStatusHandler());
 
 export { publicRoutes as agencyEnquiryRoutes, adminRoutes as adminAgencyEnquiryRoutes };

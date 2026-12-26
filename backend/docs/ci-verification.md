@@ -208,6 +208,37 @@ unacknowledged and blocking until exact identity and source evidence match.
 Acknowledged finding count remains zero. Unknown, additional, malformed,
 ambiguous, or withheld findings remain unresolved and fail the job.
 
+The later hosted runs `51935329774` and `51935335573` reported
+`SCANNER_ERROR`, exit `1`, `references=NOT_TESTED`, and `cleanup=PASS`. Those
+aggregate fields do not identify which pre-scan or scan phase failed; in
+particular, `references=NOT_TESTED` is not evidence that a synthetic probe
+failed. The runtime cause remains unresolved, and no new Gitleaks execution or
+local scan is claimed here. The workflow now emits fixed phase checkpoints,
+sanitized failure categories, numeric exit status and script line where
+available. Each synthetic probe reports only its fixed label, expected and
+actual exit status, report existence and validity, finding count, and an
+allowlisted rule identifier. Raw scanner output, report data, matches and
+secrets remain private. Summary and cleanup errors are reported separately
+without replacing an earlier primary failure classification.
+
+Checkpoints cover environment preflight, remote references and event checks,
+private workspace creation, repository initialization/fetch/completeness,
+archive download/integrity/extraction, scanner version, configuration
+directory/download/source/transformation/effective integrity, synthetic
+fixture and repository creation, each of the eleven named probes, fingerprint
+generation, the history scan, report validation, finding identity projection,
+reference stability, cleanup, and summary writing. Unexpected shell failures
+use a generic category and include only the numeric status and shell line when
+available.
+
+The diagnostic change does not alter the eleven synthetic probes, their
+expected outcomes, the scanner arguments, the built-in rule set, the history
+revision arguments, report redaction, reference checks, or finding policy.
+Synthetic repository creation now explicitly stops when its private
+directory-creation command fails; this avoids relying on `errexit` inside a
+function invoked from a conditional. The existing Gitleaks advisory and
+provenance residual risks remain accepted for isolated GitHub-hosted CI only.
+
 The history report parser publishes only a validated identity projection:
 rule identifier, normalized repository-relative path, full source commit SHA,
 line range, optional validated column range, verified Git blob object ID, and a

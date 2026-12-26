@@ -173,12 +173,64 @@ jobs:
           SCAN_STARTED_AT='NOT_STARTED'
           SCAN_COMPLETED_AT='NOT_COMPLETED'
           workspace=''
+          CURRENT_CHECKPOINT='INITIALIZATION'
+          PRIMARY_FAILURE_CHECKPOINT=''
+          PRIMARY_FAILURE_CATEGORY=''
+          PRIMARY_FAILURE_EXIT=''
+          PRIMARY_FAILURE_LINE='UNAVAILABLE'
+          SECONDARY_FAILURE_CATEGORY=''
+          LAST_PROBE_LABEL='NOT_RUN'
+
+          set_checkpoint() {
+            local requested="$1"
+            case "$requested" in
+              INITIALIZATION|ENVIRONMENT_PREFLIGHT|REMOTE_REFERENCE_DISCOVERY|EVENT_VALIDATION|PRIVATE_WORKSPACE_CREATION|REPOSITORY_INITIALIZATION|REPOSITORY_FETCH|REACHABILITY_COMPLETENESS|ARCHIVE_DOWNLOAD|ARCHIVE_INTEGRITY|SCANNER_EXTRACTION|SCANNER_VERSION_VERIFICATION|CONFIG_DIRECTORY_CREATION|CONFIG_DOWNLOAD|CONFIG_SOURCE_INTEGRITY|CONFIG_TRANSFORMATION|CONFIG_EFFECTIVE_INTEGRITY|SYNTHETIC_FIXTURE_GENERATION|SYNTHETIC_REPOSITORY_CREATION|REFERENCE_FINGERPRINT|HISTORY_SCANNER_EXECUTION|REPORT_VALIDATION|FINDING_IDENTITY_PROJECTION|REFERENCE_STABILITY|CLEANUP|SUMMARY_WRITING)
+                CURRENT_CHECKPOINT="$requested"
+                ;;
+              SYNTHETIC_PROBE_false-original|SYNTHETIC_PROBE_false-corrected|SYNTHETIC_PROBE_true-original|SYNTHETIC_PROBE_true-corrected|SYNTHETIC_PROBE_null-original|SYNTHETIC_PROBE_null-corrected|SYNTHETIC_PROBE_ordinary-original|SYNTHETIC_PROBE_ordinary-corrected|SYNTHETIC_PROBE_negative-corrected|SYNTHETIC_PROBE_literal-original|SYNTHETIC_PROBE_literal-corrected)
+                CURRENT_CHECKPOINT="$requested"
+                ;;
+              *)
+                CURRENT_CHECKPOINT='INITIALIZATION'
+                ;;
+            esac
+            printf 'CHECKPOINT|phase=%s|status=STARTED\n' "$CURRENT_CHECKPOINT"
+          }
+
+          complete_checkpoint() {
+            printf 'CHECKPOINT|phase=%s|status=PASS\n' "$CURRENT_CHECKPOINT"
+          }
+
+          set_primary_failure() {
+            local category="$1" status="$2" line="$3"
+            case "$category" in
+              INCOMPLETE_COVERAGE|STALE_REFERENCE|SCANNER_ERROR|SYNTHETIC_CONTROL_FAILED|UNEXPECTED_COMMAND_FAILURE|CLEANUP_FAILED|SUMMARY_WRITE_FAILED) ;;
+              *) category='UNEXPECTED_COMMAND_FAILURE' ;;
+            esac
+            if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+              PRIMARY_FAILURE_CHECKPOINT="$CURRENT_CHECKPOINT"
+              PRIMARY_FAILURE_CATEGORY="$category"
+              if [[ "$status" =~ ^[0-9]+$ ]]; then PRIMARY_FAILURE_EXIT="$status"; else PRIMARY_FAILURE_EXIT='UNAVAILABLE'; fi
+              if [[ "$line" =~ ^[0-9]+$ ]]; then PRIMARY_FAILURE_LINE="$line"; else PRIMARY_FAILURE_LINE='UNAVAILABLE'; fi
+            fi
+          }
 
           fail() {
             RESULT_STATUS="$1"
             RESULT_EXIT="$2"
+            set_primary_failure "$1" "$2" "${BASH_LINENO[0]:-UNAVAILABLE}"
             exit "$RESULT_EXIT"
           }
+
+          record_unexpected_failure() {
+            local status="$1" line="$2"
+            set_primary_failure 'UNEXPECTED_COMMAND_FAILURE' "$status" "$line"
+            RESULT_STATUS='SCANNER_ERROR'
+            RESULT_EXIT=1
+            exit 1
+          }
+
+          trap 'record_unexpected_failure "$?" "$LINENO"' ERR
 
           coverage_is_complete() {
             local main_sha="$1" feature_sha="$2" shallow="$3" missing="$4"
@@ -213,8 +265,33 @@ jobs:
             local report="$workspace/synthetic-controls/${label}.json"
             local stdout="$workspace/synthetic-controls/${label}.stdout"
             local stderr="$workspace/synthetic-controls/${label}.stderr"
-            local actual_exit actual_count
+            local actual_exit='UNAVAILABLE' actual_count='UNAVAILABLE' actual_rule='UNAVAILABLE'
+            local report_exists='false' report_valid='false' probe_category=''
+            local safe_label='UNEXPECTED' safe_expected_rule='UNEXPECTED'
+            case "$label" in
+              false-original|false-corrected|true-original|true-corrected|null-original|null-corrected|ordinary-original|ordinary-corrected|negative-corrected|literal-original|literal-corrected) safe_label="$label" ;;
+              *) probe_category='PROBE_LABEL_INVALID' ;;
+            esac
+            case "$expected_rule" in
+              '') safe_expected_rule='NONE' ;;
+              generic-api-key|aws-access-token) safe_expected_rule="$expected_rule" ;;
+              *) probe_category='PROBE_EXPECTATION_INVALID' ;;
+            esac
+            if [[ ! "$expected_exit" =~ ^(0|3)$ || ! "$expected_count" =~ ^(0|1)$ ]]; then
+              probe_category='PROBE_EXPECTATION_INVALID'
+            fi
+            LAST_PROBE_LABEL="$safe_label"
+            set_checkpoint "SYNTHETIC_PROBE_${safe_label}"
+            if [[ -n "$probe_category" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
             if [[ -e "$report" || -L "$report" || -e "$stdout" || -L "$stdout" || -e "$stderr" || -L "$stderr" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_ARTIFACT_COLLISION|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
               return 1
             fi
             if "$gitleaks" git \
@@ -233,19 +310,76 @@ jobs:
             else
               actual_exit="$?"
             fi
-            if [[ -L "$report" || ! -f "$report" ]] || ! chmod 600 "$report"; then
+            if [[ -e "$report" || -L "$report" ]]; then report_exists='true'; fi
+            if [[ -L "$stdout" || ! -f "$stdout" || -L "$stderr" || ! -f "$stderr" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_OUTPUT_ACCESS_FAILED|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
               return 1
             fi
-            if ! jq -e --arg rule "$expected_rule" --argjson expected "$expected_count" '
+            if [[ "$report_exists" != true || -L "$report" || ! -f "$report" ]]; then
+              if [[ "$actual_exit" == 126 || "$actual_exit" == 127 ]]; then
+                probe_category='PROBE_PROCESS_LAUNCH_FAILED'
+              else
+                probe_category='PROBE_REPORT_MISSING_OR_UNSAFE'
+              fi
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
+            if ! chmod 600 "$report"; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_ACCESS_FAILED|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if ! jq -e '
               type == "array"
-              and length == $expected
               and all(.[]; type == "object" and (.RuleID | type == "string" and length > 0) and .Secret == "REDACTED")
-              and (if $expected == 1 then .[0].RuleID == $rule else true end)
             ' "$report" >/dev/null 2>"$workspace/synthetic-controls/${label}.report-validation.stderr"; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_INVALID|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
               return 1
             fi
-            actual_count="$(jq -r 'length' "$report" 2>"$workspace/synthetic-controls/${label}.report-count.stderr")" || return 1
-            [[ "$actual_exit" == "$expected_exit" && "$actual_count" == "$expected_count" ]]
+            report_valid='true'
+            if ! actual_count="$(jq -r 'length' "$report" 2>"$workspace/synthetic-controls/${label}.report-count.stderr")" || [[ ! "$actual_count" =~ ^[0-9]+$ ]]; then
+              actual_count='UNAVAILABLE'
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_COUNT_UNAVAILABLE|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if [[ "$actual_count" == 0 ]]; then
+              actual_rule='NONE'
+            elif [[ "$actual_count" == 1 ]]; then
+              local reported_rule
+              reported_rule="$(jq -r '.[0].RuleID' "$report" 2>"$workspace/synthetic-controls/${label}.rule.stderr")" || reported_rule='UNEXPECTED'
+              case "$reported_rule" in
+                generic-api-key|aws-access-token) actual_rule="$reported_rule" ;;
+                *) actual_rule='UNEXPECTED' ;;
+              esac
+            else
+              actual_rule='UNEXPECTED'
+            fi
+            if [[ "$actual_exit" != "$expected_exit" ]]; then
+              probe_category='PROBE_EXIT_CODE_MISMATCH'
+            elif [[ "$actual_count" != "$expected_count" ]]; then
+              probe_category='PROBE_FINDING_COUNT_MISMATCH'
+            elif [[ "$actual_rule" != "${expected_rule:-NONE}" ]]; then
+              probe_category='PROBE_RULE_MISMATCH'
+            fi
+            if [[ -n "$probe_category" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
+            printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|status=PASS\n' \
+              "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+              "$safe_expected_rule" "$actual_rule"
+            complete_checkpoint
           }
 
           reference_fingerprint() {
@@ -292,6 +426,11 @@ jobs:
             {
               printf '# Git history secret scan\n\n'
               printf -- '- Result: `%s`\n' "$RESULT_STATUS"
+              printf -- '- Diagnostic checkpoint: `%s`\n' "${PRIMARY_FAILURE_CHECKPOINT:-NONE}"
+              printf -- '- Diagnostic category: `%s`\n' "${PRIMARY_FAILURE_CATEGORY:-NONE}"
+              printf -- '- Diagnostic exit status: `%s`\n' "${PRIMARY_FAILURE_EXIT:-NONE}"
+              printf -- '- Diagnostic script line: `%s`\n' "$PRIMARY_FAILURE_LINE"
+              printf -- '- Secondary diagnostic category: `%s`\n' "${SECONDARY_FAILURE_CATEGORY:-NONE}"
               printf -- '- Scanner: Gitleaks `%s`\n' "$SCANNER_VERSION"
               printf -- '- Official Linux archive SHA-256: `%s`\n' "$ARCHIVE_SHA256"
               printf -- '- Official configuration source commit: `%s`\n' "$CONFIG_SOURCE_COMMIT"
@@ -331,8 +470,9 @@ jobs:
 
           finalize() {
             local prior_exit="$?"
-            trap - EXIT
+            trap - ERR EXIT
             set +e
+            set_checkpoint 'CLEANUP'
             if [[ -n "$workspace" ]]; then
               case "$workspace" in
                 "${RUNNER_TEMP%/}"/futurepath-history-scan.*) ;;
@@ -352,14 +492,42 @@ jobs:
                 fi
               fi
             fi
+            if [[ "$CLEANUP_STATUS" == FAIL ]]; then
+              if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+                set_primary_failure 'CLEANUP_FAILED' 1 'UNAVAILABLE'
+              elif [[ -z "$SECONDARY_FAILURE_CATEGORY" ]]; then
+                SECONDARY_FAILURE_CATEGORY='CLEANUP_FAILED'
+              fi
+            elif [[ -n "$workspace" ]]; then
+              complete_checkpoint
+            else
+              printf 'CHECKPOINT|phase=CLEANUP|status=NOT_REQUIRED\n'
+            fi
             if [[ "$prior_exit" -ne 0 && "$RESULT_STATUS" == CLEAN ]]; then
               RESULT_STATUS='SCANNER_ERROR'
               RESULT_EXIT=1
             fi
+            set_checkpoint 'SUMMARY_WRITING'
             if ! write_summary; then
               RESULT_STATUS='SCANNER_ERROR'
               RESULT_EXIT=1
-              printf '%s\n' 'History scan summary write failed.'
+              if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+                set_primary_failure 'SUMMARY_WRITE_FAILED' 1 'UNAVAILABLE'
+              elif [[ -z "$SECONDARY_FAILURE_CATEGORY" ]]; then
+                SECONDARY_FAILURE_CATEGORY='SUMMARY_WRITE_FAILED'
+              fi
+              printf 'DIAGNOSTIC|checkpoint=SUMMARY_WRITING|category=SUMMARY_WRITE_FAILED|exit_status=1|line=UNAVAILABLE\n'
+            else
+              complete_checkpoint
+            fi
+            if [[ -n "$PRIMARY_FAILURE_CATEGORY" ]]; then
+              printf 'DIAGNOSTIC|checkpoint=%s|category=%s|exit_status=%s|line=%s|probe=%s\n' \
+                "$PRIMARY_FAILURE_CHECKPOINT" "$PRIMARY_FAILURE_CATEGORY" "$PRIMARY_FAILURE_EXIT" "$PRIMARY_FAILURE_LINE" \
+                "${LAST_PROBE_LABEL:-NOT_RUN}"
+            fi
+            if [[ -n "$SECONDARY_FAILURE_CATEGORY" ]]; then
+              printf 'DIAGNOSTIC|checkpoint=FINALIZATION|category=%s|primary_category=%s\n' \
+                "$SECONDARY_FAILURE_CATEGORY" "${PRIMARY_FAILURE_CATEGORY:-NONE}"
             fi
             printf 'history-secret-scan result=%s exit=%s references=%s cleanup=%s\n' \
               "$RESULT_STATUS" "$RESULT_EXIT" "$REFERENCE_STABILITY" "$CLEANUP_STATUS"
@@ -367,15 +535,20 @@ jobs:
           }
           trap finalize EXIT
 
+          set_checkpoint 'ENVIRONMENT_PREFLIGHT'
           if [[ -z "${RUNNER_TEMP:-}" || -z "${GITHUB_EVENT_NAME:-}" || -z "${GITHUB_EVENT_PATH:-}" ]]; then
             fail INCOMPLETE_COVERAGE 4
           fi
+          complete_checkpoint
+          set_checkpoint 'REMOTE_REFERENCE_DISCOVERY'
           if ! read_remote_refs; then
             fail INCOMPLETE_COVERAGE 4
           fi
           START_MAIN_SHA="$MAIN_SHA"
           START_FEATURE_SHA="$FEATURE_SHA"
+          complete_checkpoint
 
+          set_checkpoint 'EVENT_VALIDATION'
           case "$GITHUB_EVENT_NAME" in
             pull_request)
               if ! pr_fields="$(jq -er '[.pull_request.head.ref, .pull_request.head.repo.full_name, .pull_request.head.sha, .pull_request.base.ref, .pull_request.base.repo.full_name] | if all(.[]; type == "string") then @tsv else error("invalid event fields") end' "$GITHUB_EVENT_PATH" 2>/dev/null)"; then
@@ -404,7 +577,9 @@ jobs:
               ;;
             *) fail INCOMPLETE_COVERAGE 4 ;;
           esac
+          complete_checkpoint
 
+          set_checkpoint 'PRIVATE_WORKSPACE_CREATION'
           if ! workspace="$(mktemp -d "${RUNNER_TEMP%/}/futurepath-history-scan.XXXXXX")"; then
             fail SCANNER_ERROR 1
           fi
@@ -415,6 +590,7 @@ jobs:
           if [[ -L "$workspace" || ! -d "$workspace" ]] || ! chmod 700 "$workspace"; then
             fail SCANNER_ERROR 1
           fi
+          complete_checkpoint
 
           template_dir="$workspace/empty-template"
           scan_repo="$workspace/repository"
@@ -422,16 +598,21 @@ jobs:
           archive="$workspace/$ARCHIVE_NAME"
           report_file="$workspace/gitleaks-report.json"
           inventory_file="$workspace/reachable-commits.txt"
+          set_checkpoint 'REPOSITORY_INITIALIZATION'
           mkdir -m 700 "$template_dir" "$bin_dir"
 
           if ! git init --quiet --initial-branch=scan-empty --template="$template_dir" "$scan_repo" >"$workspace/git-init.log" 2>&1; then
             fail INCOMPLETE_COVERAGE 4
           fi
+          complete_checkpoint
+          set_checkpoint 'REPOSITORY_FETCH'
           if ! git -C "$scan_repo" fetch --no-tags --no-recurse-submodules "$REMOTE_URL" \
             "+$MAIN_REF:$MAIN_REF" "+$FEATURE_REF:$FEATURE_REF" >"$workspace/git-fetch.log" 2>&1; then
             fail INCOMPLETE_COVERAGE 4
           fi
+          complete_checkpoint
 
+          set_checkpoint 'REACHABILITY_COMPLETENESS'
           if ! FETCHED_MAIN_SHA="$(git -C "$scan_repo" rev-parse --verify "${MAIN_REF}^{commit}" 2>/dev/null)" || \
              ! FETCHED_FEATURE_SHA="$(git -C "$scan_repo" rev-parse --verify "${FEATURE_REF}^{commit}" 2>/dev/null)"; then
             fail INCOMPLETE_COVERAGE 4
@@ -467,19 +648,25 @@ jobs:
           if ! coverage_is_complete "$START_MAIN_SHA" "$START_FEATURE_SHA" false false false false false true; then
             fail INCOMPLETE_COVERAGE 4
           fi
+          complete_checkpoint
 
+          set_checkpoint 'ARCHIVE_DOWNLOAD'
           SCANNER_STATUS='NOT_VERIFIED'
           archive_url="https://github.com/gitleaks/gitleaks/releases/download/v${SCANNER_VERSION}/${ARCHIVE_NAME}"
           if ! curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
             --output "$archive" "$archive_url" >"$workspace/download.stdout" 2>"$workspace/download.stderr"; then
             fail SCANNER_ERROR 1
           fi
+          complete_checkpoint
+          set_checkpoint 'ARCHIVE_INTEGRITY'
           if ! ACTUAL_ARCHIVE_SHA256="$(sha256sum "$archive" | awk '{print $1}')" || [[ "$ACTUAL_ARCHIVE_SHA256" != "$ARCHIVE_SHA256" ]]; then
             fail SCANNER_ERROR 1
           fi
           if ! tar -tzf "$archive" >"$workspace/archive-members.txt" 2>"$workspace/archive-check.log" || ! grep -Fxq 'gitleaks' "$workspace/archive-members.txt"; then
             fail SCANNER_ERROR 1
           fi
+          complete_checkpoint
+          set_checkpoint 'SCANNER_EXTRACTION'
           if ! tar -xzf "$archive" -C "$bin_dir" gitleaks >"$workspace/archive-extract.log" 2>&1; then
             fail SCANNER_ERROR 1
           fi
@@ -487,6 +674,8 @@ jobs:
           if [[ -L "$gitleaks" || ! -f "$gitleaks" || ! -x "$gitleaks" ]]; then
             fail SCANNER_ERROR 1
           fi
+          complete_checkpoint
+          set_checkpoint 'SCANNER_VERSION_VERIFICATION'
           if ! version_output="$("$gitleaks" version 2>"$workspace/version.stderr")"; then
             fail SCANNER_ERROR 1
           fi
@@ -495,18 +684,26 @@ jobs:
             *) fail SCANNER_ERROR 1 ;;
           esac
           SCANNER_STATUS='VERIFIED'
+          complete_checkpoint
 
           config_source_file="$workspace/gitleaks-v8.30.1-default-source.toml"
           config_file="$workspace/gitleaks-v8.30.1-effective.toml"
           empty_ignore_dir="$workspace/empty-ignore"
+          set_checkpoint 'CONFIG_DIRECTORY_CREATION'
           mkdir -m 700 "$empty_ignore_dir"
+          complete_checkpoint
+          set_checkpoint 'CONFIG_DOWNLOAD'
           if ! curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
             --output "$config_source_file" "$CONFIG_SOURCE_URL" >"$workspace/config-download.stdout" 2>"$workspace/config-download.stderr"; then
             fail SCANNER_ERROR 1
           fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_SOURCE_INTEGRITY'
           if ! CONFIG_SOURCE_ACTUAL="$(sha256sum "$config_source_file" | awk '{print $1}')" || [[ "$CONFIG_SOURCE_ACTUAL" != "$CONFIG_SOURCE_SHA256" ]]; then
             fail SCANNER_ERROR 1
           fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_TRANSFORMATION'
           if ! python3 - "$config_source_file" "$config_file" <<'PY'
           from pathlib import Path
           import sys
@@ -530,12 +727,16 @@ jobs:
           then
             fail SCANNER_ERROR 1
           fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_EFFECTIVE_INTEGRITY'
           if ! CONFIG_EFFECTIVE_ACTUAL="$(sha256sum "$config_file" | awk '{print $1}')" || [[ "$CONFIG_EFFECTIVE_ACTUAL" != "$CONFIG_EFFECTIVE_SHA256" ]]; then
             fail SCANNER_ERROR 1
           fi
+          complete_checkpoint
 
           control_root="$workspace/synthetic-controls"
           fixture_root="$control_root/fixtures"
+          set_checkpoint 'SYNTHETIC_FIXTURE_GENERATION'
           mkdir -m 700 "$control_root" "$fixture_root"
           if ! python3 - "$fixture_root" <<'PY'
           from pathlib import Path
@@ -574,10 +775,12 @@ jobs:
             fail SYNTHETIC_CONTROL_FAILED 1
           fi
           LITERAL_REGEX_STATUS='PASS'
+          complete_checkpoint
 
+          set_checkpoint 'SYNTHETIC_REPOSITORY_CREATION'
           create_probe_repo() {
             local name="$1" repository="$control_root/repo-$1"
-            mkdir -m 700 "$repository"
+            mkdir -m 700 "$repository" || return 1
             if ! git init --quiet --initial-branch=probe --template="$template_dir" "$repository" >"$control_root/${name}.git-init.stdout" 2>"$control_root/${name}.git-init.stderr"; then
               return 1
             fi
@@ -594,6 +797,7 @@ jobs:
               fail SYNTHETIC_CONTROL_FAILED 1
             fi
           done
+          complete_checkpoint
 
           if ! run_synthetic_probe false-original "$config_source_file" "$control_root/repo-false-substring" 0 0 '' || \
              ! run_synthetic_probe false-corrected "$config_file" "$control_root/repo-false-substring" 3 1 generic-api-key || \
@@ -611,11 +815,14 @@ jobs:
           fi
           SYNTHETIC_CONTROL_STATUS='PASS'
 
+          set_checkpoint 'REFERENCE_FINGERPRINT'
           if ! REFERENCE_FINGERPRINT="$(reference_fingerprint 'Ajaluxan0211/Future_Path' "$MAIN_REF" "$START_MAIN_SHA" "$FEATURE_REF" "$START_FEATURE_SHA" "$REVISION_ARGS" "$SCANNER_VERSION" "$ARCHIVE_SHA256" "$CONFIG_SOURCE_COMMIT" "$CONFIG_SOURCE_ACTUAL" "$CONFIG_EFFECTIVE_ACTUAL" "$CONFIG_CORRECTION_ID" "$CONFIG_ID" "$inventory_file" "$SYNTHETIC_CONTROL_ID" "$FINDING_IDENTITY_POLICY")"; then
             fail INCOMPLETE_COVERAGE 4
           fi
           [[ "$REFERENCE_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]] || fail INCOMPLETE_COVERAGE 4
+          complete_checkpoint
 
+          set_checkpoint 'HISTORY_SCANNER_EXECUTION'
           SCAN_STARTED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           set +e
           "$gitleaks" git \
@@ -633,7 +840,9 @@ jobs:
           SCANNER_EXIT="$?"
           set -e
           SCAN_COMPLETED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          complete_checkpoint
 
+          set_checkpoint 'REPORT_VALIDATION'
           REPORT_EXISTS='false'
           if [[ -e "$report_file" || -L "$report_file" ]]; then
             REPORT_EXISTS='true'
@@ -653,6 +862,9 @@ jobs:
           ' "$report_file" >/dev/null 2>"$workspace/report-validation.stderr"; then
             TOTAL_FINDINGS="$(jq -r 'length' "$report_file")"
             UNRESOLVED_FINDINGS="$TOTAL_FINDINGS"
+            REPORT_VALID='valid'
+            complete_checkpoint
+            set_checkpoint 'FINDING_IDENTITY_PROJECTION'
             identity_json_file="$workspace/finding-identities.json"
             if ! python3 - "$report_file" "$scan_repo" "$inventory_file" "$FINDING_IDENTITY_LIMIT" >"$identity_json_file" 2>"$workspace/finding-identities.stderr" <<'PY'
           # CI_FINDING_IDENTITY_PARSER_BEGIN
@@ -936,8 +1148,12 @@ jobs:
               REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
               fail SCANNER_ERROR 1
             fi
+            complete_checkpoint
+          else
+            fail SCANNER_ERROR 1
           fi
 
+          set_checkpoint 'REFERENCE_STABILITY'
           if ! read_remote_refs; then
             REFERENCE_STABILITY='FAIL'
             fail INCOMPLETE_COVERAGE 4

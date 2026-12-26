@@ -116,11 +116,12 @@ claim that every historical tree was independently checked out and scanned
 
 The fingerprint is SHA-256 over a canonical UTF-8 byte stream restricted to
 ASCII fields, with LF line endings and no timestamp. Its format is
-`FuturePath-history-scan-v2`, followed in order by repository identity, the
+`FuturePath-history-scan-v3`, followed in order by repository identity, the
 `main` ref and SHA, the feature ref and SHA, the exact revision-argument
 string, scanner version and archive SHA-256, the immutable official
 configuration source commit and source digest, the effective corrected
-configuration digest, the correction identity, and configuration identity.
+configuration digest, the correction identity, configuration identity, the
+synthetic runtime-control identity, and the finding-identity policy.
 Configuration identity includes the full official rule set, empty ignore
 directory, inline-allow handling, absence of a baseline, full redaction, JSON
 report mode, finding exit code and scanner timeout. It then contains one
@@ -176,9 +177,10 @@ for Gitleaks through v8.30.1. It describes scan reports created with default
 file permissions when redaction is not enabled; the advisory lists no patched
 version. This job uses full redaction and private file permissions on an
 ephemeral GitHub-hosted runner, which mitigates that local report-read risk for
-this workflow but does not fix the upstream implementation. Reassess before
-moving this job to a shared or self-hosted runner, and review the advisory
-status before Stage 11.2C publication.
+this workflow but does not fix the upstream implementation. The owner accepted
+this advisory and the configuration-provenance residual risk for isolated
+GitHub-hosted CI only. Reassess before moving this job to a shared or self-hosted
+runner, and review the advisory status before broadening the workflow's use.
 
 The allowlist defect was reported in [upstream issue
 #2293](https://github.com/gitleaks/gitleaks/issues/2293); the proposed
@@ -186,23 +188,74 @@ correction is in [upstream PR
 #2294](https://github.com/gitleaks/gitleaks/pull/2294), which was still open
 when this workflow was prepared. The CI correction is a one-expression change
 to an exact, pinned official configuration snapshot, not a Gitleaks rule
-change. It requires owner review before merge. A separate v8.30.1 report that
-claimed default rules detected nothing was closed after a follow-up showed
-the sample matched a built-in placeholder stopword; it does not establish a
-general scanner failure. The workflow does not run Gitleaks during static
-validation, so scanner behavior and the corrected config's end-to-end finding
-behavior remain runtime checks.
+change. A separate v8.30.1 report that claimed default rules detected nothing
+was closed after a follow-up showed the sample matched a built-in placeholder
+stopword; it does not establish a general scanner failure.
 
-The job reports only sanitized aggregate evidence: scanner version and pinned
-archive digest, both branch SHAs, reachable commit count, fingerprint, native
-exit code, total findings, acknowledged false positives, unresolved findings,
-reference stability and cleanup status. It uses Gitleaks exit code `3` for a
-finding. A clean result requires exit `0` and a valid zero-finding report; an
-exit/report mismatch, absent or malformed report, scanner failure, incomplete
-history or stale refs fails the job. Acknowledged false positives are always
-zero in this job. The previously reviewed negative-login test fixture is not
-automatically acknowledged here; if detected, it remains unresolved and the
-job fails pending separate exact evidence-based review in Stage 11.2D.
+The first hosted execution completed on the published CI commit, but CI did not
+pass. The backend regression suite failed in the clean-checkout inventory test:
+the test supplied a newline to `git check-ignore --stdin` when its intended
+path list was empty. The corrected test returns without invoking Git for an
+empty inventory and uses NUL-delimited paths with strict status validation for
+nonempty inventories. The dedicated Linux document-symlink test remains
+mandatory and runs after the backend suite.
+
+The first history job reported a valid finding result with Gitleaks exit code
+`3`, reference stability `PASS`, and cleanup `PASS`. The finding identity was
+not available in the aggregate result, so no finding was assumed to be the
+previously reviewed negative-login test fixture. That candidate remains
+unacknowledged and blocking until exact identity and source evidence match.
+Acknowledged finding count remains zero. Unknown, additional, malformed,
+ambiguous, or withheld findings remain unresolved and fail the job.
+
+The history report parser publishes only a validated identity projection:
+rule identifier, normalized repository-relative path, full source commit SHA,
+line range, optional validated column range, verified Git blob object ID, and a
+SHA-256 identity digest over those non-secret fields. It checks that the commit
+is in the scanned reachable inventory and resolves the path to a blob in that
+commit. If the path was
+deleted at that commit, it accepts a parent blob only when all parents resolve
+to the same blob; ambiguous merge-parent or deleted-content cases are withheld.
+Line bounds are checked against the source blob without publishing its content.
+Untrusted Gitleaks fingerprints and all match, secret, description, author, and
+message fields are excluded from the summary. Unsafe or oversized paths,
+unresolved source objects, duplicate identities, and findings beyond the
+reporting limit increase the withheld count and remain blocking. The summary
+is bounded to 20 identities and reports the total and withheld counts. To cap
+source-object work, reports above 1,000 findings are wholly withheld; in that
+case the reviewed-candidate count is reported as unavailable rather than
+misstated as zero.
+
+The previously reviewed candidate is marked only when its rule, path, full
+commit, line range, and source blob all match the reviewed values. This label
+does not acknowledge or suppress it. A separate owner-reviewed reconciliation
+is required; there is no rule-wide, path-wide, commit-wide, or baseline
+suppression.
+
+Before the actual history scan, the job now runs mandatory controls in a
+separate private synthetic Git workspace using the verified binary and full
+configuration. Runtime-created nonfunctional fixtures compare the original
+configuration only against synthetic commits and require the corrected
+configuration to detect nonliteral values beginning with the boolean-like
+prefix, containing the false-like substring, or ending with the null-like
+suffix. An ordinary synthetic positive and a negative control are also
+required. The exact-literal regex semantics are checked separately; the job
+does not claim that a built-in detector can meaningfully produce a finding for
+short literal values. All probe reports and scanner output remain private and
+redacted. A probe failure stops the history scan. Hosted execution of these
+controls remains pending; they have not been reported as passing.
+
+The summary reports scanner version, archive digest, source and effective
+configuration digests, synthetic-control identity and status, scanned refs and
+SHAs, reachable-commit count, the actual fingerprint, scan result and exit
+code, total/acknowledged/unresolved findings, withheld identities, validated
+identities within the limit, reference stability, and cleanup. The fingerprint
+format is now `FuturePath-history-scan-v3`; it binds the reference set and
+reachable inventory to the scanner/configuration inputs, runtime-control
+identity, and finding-identity policy. A changed input requires a new format
+version. A successful run requires a valid zero-finding report and stable refs;
+findings, malformed reports, failed controls, incomplete coverage, stale refs,
+or cleanup failure remain blocking.
 
 The release metadata and Gitleaks CLI behavior were checked against the
 [official v8.30.1 release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1),
@@ -231,12 +284,10 @@ permissions and passing untrusted event data through environment variables
 rather than interpolating it into shell source
 ([GitHub Actions secure-use guidance](https://docs.github.com/en/actions/reference/security/secure-use)).
 
-The workflow and regex correction are statically and synthetically validated;
-the GitHub Actions workflow has not been run, and no current-reference scan or
-fingerprint has been produced by this job. Local Go and Gitleaks executables
-were unavailable, so the exact Go/RE2 compile and end-to-end Gitleaks
-configuration checks remain deferred to Stage 11.2D. Stage 11.2C must review
-the workflow change, source commit and pinned configuration digests before
-merge. Stage 11.2D must establish and review the exact current release-candidate
-scan and fingerprint, resolve all findings, and verify the result against the
-candidate's final branch refs. No clean scan is claimed by this documentation.
+The workflow is not a required check until it is reviewed on `main` and
+configured as required. The first hosted run failed in backend CI and found
+unresolved history findings; the synthetic scanner controls described above
+still require a hosted execution after publication. Stage 11.2D must review the
+sanitized identities, resolve every finding, and verify the actual fingerprint
+against the final candidate refs. No clean history scan or passing CI result is
+claimed by this documentation.

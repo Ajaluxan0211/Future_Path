@@ -146,6 +146,9 @@ jobs:
           readonly CONFIG_EFFECTIVE_SHA256='9ad910b401b67eba450292914a458152b1d75b26d85e59964ef6992fe7dc9db5'
           readonly CONFIG_CORRECTION_ID='global-boolean-null-whole-value-regex-v1'
           readonly CONFIG_ID='full-official-v8.30.1-config;empty-ignore-directory;ignore-inline-allow;no-baseline;redact=100;report=json;finding-exit=3;timeout=600'
+          readonly SYNTHETIC_CONTROL_ID='allowlist-nonliteral-controls-v1'
+          readonly FINDING_IDENTITY_POLICY='FuturePath-finding-identity-v1'
+          readonly FINDING_IDENTITY_LIMIT='20'
 
           RESULT_STATUS='SCANNER_ERROR'
           RESULT_EXIT=1
@@ -158,6 +161,11 @@ jobs:
           SCANNER_EXIT='UNAVAILABLE'
           TOTAL_FINDINGS='UNAVAILABLE'
           UNRESOLVED_FINDINGS='UNAVAILABLE'
+          WITHHELD_IDENTITIES='UNAVAILABLE'
+          REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
+          SYNTHETIC_CONTROL_STATUS='NOT_RUN'
+          LITERAL_REGEX_STATUS='NOT_RUN'
+          IDENTITY_JSON='{"total":0,"identified":0,"withheld":0,"reviewed_candidate_count":0,"identities":[]}'
           REPORT_EXISTS='NOT_TESTED'
           REPORT_VALID='NOT_TESTED'
           REFERENCE_STABILITY='NOT_TESTED'
@@ -200,13 +208,53 @@ jobs:
             fi
           }
 
+          run_synthetic_probe() {
+            local label="$1" config="$2" repository="$3" expected_exit="$4" expected_count="$5" expected_rule="$6"
+            local report="$workspace/synthetic-controls/${label}.json"
+            local stdout="$workspace/synthetic-controls/${label}.stdout"
+            local stderr="$workspace/synthetic-controls/${label}.stderr"
+            local actual_exit actual_count
+            if [[ -e "$report" || -L "$report" || -e "$stdout" || -L "$stdout" || -e "$stderr" || -L "$stderr" ]]; then
+              return 1
+            fi
+            if "$gitleaks" git \
+              --log-opts='--root --full-history --diff-merges=separate --no-ext-diff --no-textconv --text refs/heads/probe' \
+              --config="$config" \
+              --gitleaks-ignore-path="$empty_ignore_dir" \
+              --ignore-gitleaks-allow \
+              --redact=100 \
+              --exit-code=3 \
+              --report-format=json \
+              --report-path="$report" \
+              --timeout=60 \
+              --no-banner \
+              "$repository" >"$stdout" 2>"$stderr"; then
+              actual_exit=0
+            else
+              actual_exit="$?"
+            fi
+            if [[ -L "$report" || ! -f "$report" ]] || ! chmod 600 "$report"; then
+              return 1
+            fi
+            if ! jq -e --arg rule "$expected_rule" --argjson expected "$expected_count" '
+              type == "array"
+              and length == $expected
+              and all(.[]; type == "object" and (.RuleID | type == "string" and length > 0) and .Secret == "REDACTED")
+              and (if $expected == 1 then .[0].RuleID == $rule else true end)
+            ' "$report" >/dev/null 2>"$workspace/synthetic-controls/${label}.report-validation.stderr"; then
+              return 1
+            fi
+            actual_count="$(jq -r 'length' "$report" 2>"$workspace/synthetic-controls/${label}.report-count.stderr")" || return 1
+            [[ "$actual_exit" == "$expected_exit" && "$actual_count" == "$expected_count" ]]
+          }
+
           reference_fingerprint() {
             local repository="$1" main_ref="$2" main_sha="$3" feature_ref="$4" feature_sha="$5"
             local revision_args="$6" scanner_version="$7" archive_sha="$8" source_commit="$9"
             local source_sha="${10}" effective_sha="${11}" correction_id="${12}" config_id="${13}"
-            local inventory_file="${14}"
+            local inventory_file="${14}" synthetic_control_id="${15}" identity_policy="${16}"
             {
-              printf 'format=FuturePath-history-scan-v2\n'
+              printf 'format=FuturePath-history-scan-v3\n'
               printf 'repository=%s\n' "$repository"
               printf 'branch=%s|%s\n' "$main_ref" "$main_sha"
               printf 'branch=%s|%s\n' "$feature_ref" "$feature_sha"
@@ -218,6 +266,8 @@ jobs:
               printf 'effective-config-sha256=%s\n' "$effective_sha"
               printf 'configuration-correction=%s\n' "$correction_id"
               printf 'configuration-identity=%s\n' "$config_id"
+              printf 'synthetic-control-identity=%s\n' "$synthetic_control_id"
+              printf 'finding-identity-policy=%s\n' "$identity_policy"
               LC_ALL=C sort -u -- "$inventory_file" | while IFS= read -r commit_sha; do
                 printf 'reachable-commit=%s\n' "$commit_sha"
               done
@@ -248,15 +298,28 @@ jobs:
               printf -- '- Official configuration source SHA-256: `%s`\n' "$CONFIG_SOURCE_ACTUAL"
               printf -- '- Effective corrected configuration SHA-256: `%s`\n' "$CONFIG_EFFECTIVE_ACTUAL"
               printf -- '- Configuration correction: `%s`\n' "$CONFIG_CORRECTION_ID"
+              printf -- '- Synthetic runtime controls: `%s` (`%s`)\n' "$SYNTHETIC_CONTROL_STATUS" "$SYNTHETIC_CONTROL_ID"
+              printf -- '- Exact literal regex semantics: `%s` (scanner-level detection of short literals is not claimed)\n' "$LITERAL_REGEX_STATUS"
+              printf -- '- Finding identity policy: `%s`\n' "$FINDING_IDENTITY_POLICY"
               printf -- '- Scope: reachable Git commit history from `%s` and `%s`\n' "$MAIN_REF" "$FEATURE_REF"
               printf -- '- Main SHA: `%s`\n' "$MAIN_SHA"
               printf -- '- Feature SHA: `%s`\n' "$FEATURE_SHA"
               printf -- '- Reachable commit count: `%s`\n' "$REACHABLE_COUNT"
+              printf -- '- Fingerprint format: `FuturePath-history-scan-v3`\n'
               printf -- '- Reference fingerprint: `%s`\n' "$REFERENCE_FINGERPRINT"
               printf -- '- Scan exit status: `%s`\n' "$SCANNER_EXIT"
               printf -- '- Total finding count: `%s`\n' "$TOTAL_FINDINGS"
               printf -- '- Acknowledged false-positive count: `0`\n'
               printf -- '- Unresolved finding count: `%s`\n' "$UNRESOLVED_FINDINGS"
+              printf -- '- Previously reviewed candidate count (still unresolved): `%s`\n' "$REVIEWED_CANDIDATE_COUNT"
+              printf -- '- Withheld finding identity count: `%s`\n' "$WITHHELD_IDENTITIES"
+              printf '\n## Sanitized finding identities (all remain unresolved)\n\n'
+              printf 'At most %s identities are published; all other identities are withheld and remain blocking.\n\n' "$FINDING_IDENTITY_LIMIT"
+              if [[ "$IDENTITY_JSON" != UNAVAILABLE ]]; then
+                if ! jq -r '.identities[] | "- rule=`\(.rule)`; path=`\(.path)`; commit=`\(.commit)`; lines=\(.start)-\(.end); columns=\(if .start_column == null then "unavailable" else "\(.start_column)-\(.end_column)" end); source-tree=\(.source_tree); blob=`\(.blob)`; identity=`\(.identity)`; previously-reviewed-candidate=\(.reviewed_candidate)"' <<<"$IDENTITY_JSON"; then
+                  return 1
+                fi
+              fi
               printf -- '- Report exists: `%s`\n' "$REPORT_EXISTS"
               printf -- '- Report validation: `%s`\n' "$REPORT_VALID"
               printf -- '- Reference stability: `%s`\n' "$REFERENCE_STABILITY"
@@ -471,7 +534,84 @@ jobs:
             fail SCANNER_ERROR 1
           fi
 
-          if ! REFERENCE_FINGERPRINT="$(reference_fingerprint 'Ajaluxan0211/Future_Path' "$MAIN_REF" "$START_MAIN_SHA" "$FEATURE_REF" "$START_FEATURE_SHA" "$REVISION_ARGS" "$SCANNER_VERSION" "$ARCHIVE_SHA256" "$CONFIG_SOURCE_COMMIT" "$CONFIG_SOURCE_ACTUAL" "$CONFIG_EFFECTIVE_ACTUAL" "$CONFIG_CORRECTION_ID" "$CONFIG_ID" "$inventory_file")"; then
+          control_root="$workspace/synthetic-controls"
+          fixture_root="$control_root/fixtures"
+          mkdir -m 700 "$control_root" "$fixture_root"
+          if ! python3 - "$fixture_root" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          root = Path(sys.argv[1])
+          def chars(values):
+              return "".join(chr(value) for value in values)
+
+          prefix = chars([65, 75, 73, 65])
+          ordinary_body = chars(list(range(66, 82)))
+          false_value = chars([50, 66, 51, 67, 52, 68, 53, 69]) + chars([102, 97, 108, 115, 101]) + chars([54, 71, 55, 72, 56, 73, 57, 74])
+          true_value = chars([116, 114, 117, 101]) + chars([50, 66, 51, 67, 52, 68, 53, 69, 54, 71, 55, 72, 56, 73, 57, 74])
+          null_value = chars([50, 66, 51, 67, 52, 68, 53, 69, 54, 71, 55, 72, 56, 73, 57, 74]) + chars([110, 117, 108, 108])
+          exact_values = [chars([116, 114, 117, 101]), chars([102, 97, 108, 115, 101]), chars([110, 117, 108, 108])]
+          corrected = re.compile(r"(?i)^(?:true|false|null)$")
+          if not all(corrected.fullmatch(value) for value in exact_values):
+              raise SystemExit(1)
+          if any(corrected.fullmatch(value) for value in (true_value, false_value, null_value)):
+              raise SystemExit(1)
+
+          fixtures = {
+              "false-substring": f'api_key = "{false_value}"\n',
+              "true-prefix": f'api_key = "{true_value}"\n',
+              "null-suffix": f'api_key = "{null_value}"\n',
+              "ordinary-positive": f'aws_access_key_id = "{prefix}{ordinary_body}"\n',
+              "negative": "Public catalog fixture for scanner control.\n",
+              "literal-values": "api_key = \"true\"\napi_key = \"false\"\napi_key = \"null\"\n",
+          }
+          for name, content in fixtures.items():
+              (root / f"{name}.txt").write_bytes(content.encode("ascii"))
+          PY
+          then
+            SYNTHETIC_CONTROL_STATUS='FAIL'
+            fail SYNTHETIC_CONTROL_FAILED 1
+          fi
+          LITERAL_REGEX_STATUS='PASS'
+
+          create_probe_repo() {
+            local name="$1" repository="$control_root/repo-$1"
+            mkdir -m 700 "$repository"
+            if ! git init --quiet --initial-branch=probe --template="$template_dir" "$repository" >"$control_root/${name}.git-init.stdout" 2>"$control_root/${name}.git-init.stderr"; then
+              return 1
+            fi
+            git -C "$repository" config user.name 'FuturePath synthetic scanner control' || return 1
+            git -C "$repository" config user.email 'ci-scanner-control@example.invalid' || return 1
+            cp -- "$fixture_root/${name}.txt" "$repository/control.txt" || return 1
+            git -C "$repository" add -- control.txt || return 1
+            git -C "$repository" commit --quiet -m 'synthetic scanner control' >"$control_root/${name}.commit.stdout" 2>"$control_root/${name}.commit.stderr" || return 1
+          }
+
+          for control_name in false-substring true-prefix null-suffix ordinary-positive negative literal-values; do
+            if ! create_probe_repo "$control_name"; then
+              SYNTHETIC_CONTROL_STATUS='FAIL'
+              fail SYNTHETIC_CONTROL_FAILED 1
+            fi
+          done
+
+          if ! run_synthetic_probe false-original "$config_source_file" "$control_root/repo-false-substring" 0 0 '' || \
+             ! run_synthetic_probe false-corrected "$config_file" "$control_root/repo-false-substring" 3 1 generic-api-key || \
+             ! run_synthetic_probe true-original "$config_source_file" "$control_root/repo-true-prefix" 0 0 '' || \
+             ! run_synthetic_probe true-corrected "$config_file" "$control_root/repo-true-prefix" 3 1 generic-api-key || \
+             ! run_synthetic_probe null-original "$config_source_file" "$control_root/repo-null-suffix" 0 0 '' || \
+             ! run_synthetic_probe null-corrected "$config_file" "$control_root/repo-null-suffix" 3 1 generic-api-key || \
+             ! run_synthetic_probe ordinary-original "$config_source_file" "$control_root/repo-ordinary-positive" 3 1 aws-access-token || \
+             ! run_synthetic_probe ordinary-corrected "$config_file" "$control_root/repo-ordinary-positive" 3 1 aws-access-token || \
+             ! run_synthetic_probe negative-corrected "$config_file" "$control_root/repo-negative" 0 0 '' || \
+             ! run_synthetic_probe literal-original "$config_source_file" "$control_root/repo-literal-values" 0 0 '' || \
+             ! run_synthetic_probe literal-corrected "$config_file" "$control_root/repo-literal-values" 0 0 ''; then
+            SYNTHETIC_CONTROL_STATUS='FAIL'
+            fail SYNTHETIC_CONTROL_FAILED 1
+          fi
+          SYNTHETIC_CONTROL_STATUS='PASS'
+
+          if ! REFERENCE_FINGERPRINT="$(reference_fingerprint 'Ajaluxan0211/Future_Path' "$MAIN_REF" "$START_MAIN_SHA" "$FEATURE_REF" "$START_FEATURE_SHA" "$REVISION_ARGS" "$SCANNER_VERSION" "$ARCHIVE_SHA256" "$CONFIG_SOURCE_COMMIT" "$CONFIG_SOURCE_ACTUAL" "$CONFIG_EFFECTIVE_ACTUAL" "$CONFIG_CORRECTION_ID" "$CONFIG_ID" "$inventory_file" "$SYNTHETIC_CONTROL_ID" "$FINDING_IDENTITY_POLICY")"; then
             fail INCOMPLETE_COVERAGE 4
           fi
           [[ "$REFERENCE_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]] || fail INCOMPLETE_COVERAGE 4
@@ -511,9 +651,291 @@ jobs:
               and (.Secret | type == "string" and . == "REDACTED")
             ) end
           ' "$report_file" >/dev/null 2>"$workspace/report-validation.stderr"; then
-            REPORT_VALID='valid'
             TOTAL_FINDINGS="$(jq -r 'length' "$report_file")"
             UNRESOLVED_FINDINGS="$TOTAL_FINDINGS"
+            identity_json_file="$workspace/finding-identities.json"
+            if ! python3 - "$report_file" "$scan_repo" "$inventory_file" "$FINDING_IDENTITY_LIMIT" >"$identity_json_file" 2>"$workspace/finding-identities.stderr" <<'PY'
+          # CI_FINDING_IDENTITY_PARSER_BEGIN
+          import hashlib
+          import json
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          POLICY = "FuturePath-finding-identity-v1"
+          MAX_REPORT_BYTES = 16 * 1024 * 1024
+          MAX_INVENTORY_BYTES = 64 * 1024 * 1024
+          MAX_PROCESSED_FINDINGS = 1000
+          REVIEWED_RULE = "generic-api-key"
+          REVIEWED_PATH = "backend/scripts/stage9-agency-verification.mjs"
+          REVIEWED_COMMIT = "ce297768f4ec97b2daf2ca40ff9ddc14e709536e"
+          REVIEWED_LINE = 758
+          REVIEWED_BLOB = "e63c4d26bf029bca063210c6e9561ae9dd013c24"
+          RULE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+          SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+          PATH_RE = re.compile(r"^[A-Za-z0-9._/-]+(?: [A-Za-z0-9._/-]+)*$")
+
+          def reviewed_candidate(rule, path, commit, start, end, blob):
+              return (rule == REVIEWED_RULE and path == REVIEWED_PATH and commit == REVIEWED_COMMIT
+                      and start == REVIEWED_LINE and end == REVIEWED_LINE and blob == REVIEWED_BLOB)
+
+          def git(repo, *args):
+              try:
+                  return subprocess.run(["git", "-C", str(repo), *args], stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, check=False, timeout=10)
+              except Exception:
+                  return None
+
+          def valid_path(value):
+              if not isinstance(value, str):
+                  return False
+              try:
+                  if len(value.encode("utf-8", "strict")) > 512:
+                      return False
+              except UnicodeError:
+                  return False
+              if not PATH_RE.fullmatch(value) or value.startswith("/") or "//" in value:
+                  return False
+              parts = value.split("/")
+              if any(part in ("", ".", "..") for part in parts):
+                  return False
+              if any(part.lower() in {".env", "credentials", "credential", "secret", "secrets",
+                                      "uploads", "upload", "backup", "backups", "private"}
+                     or part.lower().startswith(".env.") for part in parts):
+                  return False
+              return True
+
+          def blob_at(repo, treeish, path):
+              result = git(repo, "rev-parse", "--verify", "--quiet", f"{treeish}:{path}")
+              if result is None or result.returncode != 0:
+                  return None
+              try:
+                  blob = result.stdout.decode("ascii").strip()
+              except UnicodeDecodeError:
+                  return None
+              if not SHA_RE.fullmatch(blob):
+                  return None
+              kind = git(repo, "cat-file", "-t", blob)
+              if kind is None or kind.returncode != 0 or kind.stdout.strip() != b"blob":
+                  return None
+              return blob
+
+          def blob_contains_range(repo, blob, start, end):
+              size = git(repo, "cat-file", "-s", blob)
+              if size is None or size.returncode != 0:
+                  return False
+              try:
+                  byte_count = int(size.stdout.decode("ascii").strip())
+              except (ValueError, UnicodeDecodeError):
+                  return False
+              if byte_count < 0 or byte_count > 4 * 1024 * 1024:
+                  return False
+              content = git(repo, "cat-file", "blob", blob)
+              if content is None or content.returncode != 0:
+                  return False
+              lines = content.stdout.splitlines()
+              return 1 <= start <= end <= len(lines)
+
+          def resolve_source_blob(repo, commit, path, start, end):
+              current = blob_at(repo, commit, path)
+              if current is not None:
+                  return (current, "commit") if blob_contains_range(repo, current, start, end) else None
+              parents_result = git(repo, "rev-list", "--parents", "-n", "1", commit)
+              if parents_result is None or parents_result.returncode != 0:
+                  return None
+              try:
+                  fields = parents_result.stdout.decode("ascii").strip().split()
+              except UnicodeDecodeError:
+                  return None
+              if not fields or fields[0] != commit or len(fields) < 2:
+                  return None
+              parent_blobs = [blob_at(repo, parent, path) for parent in fields[1:]]
+              if any(blob is None for blob in parent_blobs) or len(set(parent_blobs)) != 1:
+                  return None
+              blob = parent_blobs[0]
+              return (blob, "parent") if blob_contains_range(repo, blob, start, end) else None
+
+          def integer_field(item, name, minimum=1, maximum=10000000):
+              value = item.get(name)
+              if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+                  return None
+              return value
+
+          def make_identity(repo, reachable, item):
+              if not isinstance(item, dict) or item.get("Secret") != "REDACTED":
+                  return None
+              rule = item.get("RuleID")
+              path = item.get("File")
+              commit = item.get("Commit")
+              start = integer_field(item, "StartLine")
+              end = integer_field(item, "EndLine")
+              if not isinstance(rule, str) or not RULE_RE.fullmatch(rule):
+                  return None
+              if not valid_path(path) or not isinstance(commit, str) or not SHA_RE.fullmatch(commit):
+                  return None
+              if commit not in reachable or start is None or end is None or end < start or end - start > 1000:
+                  return None
+              start_column = item.get("StartColumn")
+              end_column = item.get("EndColumn")
+              if start_column is None and end_column is None:
+                  columns = None
+              elif (isinstance(start_column, bool) or not isinstance(start_column, int)
+                    or isinstance(end_column, bool) or not isinstance(end_column, int)
+                    or start_column < 1 or end_column < start_column or end_column > 1000000):
+                  return None
+              else:
+                  columns = [start_column, end_column]
+              source = resolve_source_blob(repo, commit, path, start, end)
+              if source is None:
+                  return None
+              blob, source_tree = source
+              identity_fields = {
+                  "format": POLICY,
+                  "rule": rule,
+                  "path": path,
+                  "commit": commit,
+                  "start_line": start,
+                  "end_line": end,
+                  "start_column": None if columns is None else columns[0],
+                  "end_column": None if columns is None else columns[1],
+                  "source_tree": source_tree,
+                  "source_blob": blob,
+              }
+              canonical = json.dumps(identity_fields, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
+              digest = hashlib.sha256(POLICY.encode("ascii") + b"\0" + canonical).hexdigest()
+              return {
+                  "rule": rule,
+                  "path": path,
+                  "commit": commit,
+                  "start": start,
+                  "end": end,
+                  "start_column": None if columns is None else columns[0],
+                  "end_column": None if columns is None else columns[1],
+                  "source_tree": source_tree,
+                  "blob": blob,
+                  "identity": digest,
+                  "reviewed_candidate": reviewed_candidate(rule, path, commit, start, end, blob),
+              }
+
+          def self_test_reviewed_candidate():
+              valid = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                         REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_line = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                                REVIEWED_LINE + 1, REVIEWED_LINE + 1, REVIEWED_BLOB)
+              changed_blob = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                                REVIEWED_LINE, REVIEWED_LINE, "0" * 40)
+              if not valid or changed_line or changed_blob:
+                  return 2
+              print("REVIEWED_CANDIDATE_MATCHES_EXACT_IDENTITY; ACKNOWLEDGMENT_NOT_IMPLEMENTED")
+              return 0
+
+          def main():
+              if sys.argv[1:] == ["--self-test-reviewed-candidate"]:
+                  return self_test_reviewed_candidate()
+              if len(sys.argv) != 5:
+                  return 2
+              report_path, repo, inventory_path = sys.argv[1:4]
+              try:
+                  limit = int(sys.argv[4])
+                  report_file = Path(report_path)
+                  inventory_file = Path(inventory_path)
+                  if not 1 <= limit <= 50 or report_file.stat().st_size > MAX_REPORT_BYTES:
+                      return 2
+                  if inventory_file.stat().st_size > MAX_INVENTORY_BYTES:
+                      return 2
+                  raw = report_file.read_bytes()
+                  report = json.loads(raw)
+                  if not isinstance(report, list) or any(not isinstance(item, dict) or item.get("Secret") != "REDACTED"
+                                                         or not isinstance(item.get("RuleID"), str)
+                                                         or not isinstance(item.get("Fingerprint"), str)
+                                                         for item in report):
+                      return 2
+                  reachable_lines = inventory_file.read_text(encoding="ascii").splitlines()
+                  if any(not SHA_RE.fullmatch(value) for value in reachable_lines):
+                      return 2
+                  reachable = set(reachable_lines)
+                  candidates = []
+                  if len(report) <= MAX_PROCESSED_FINDINGS:
+                      for item in report:
+                          identity = make_identity(repo, reachable, item)
+                          if identity is not None:
+                              candidates.append(identity)
+                  groups = {}
+                  for item in candidates:
+                      groups.setdefault(item["identity"], []).append(item)
+                  unique = [items[0] for items in groups.values() if len(items) == 1]
+                  unique.sort(key=lambda item: (item["rule"], item["path"], item["commit"], item["start"],
+                                                item["end"], item["blob"], item["identity"]))
+                  published = unique[:limit]
+                  result = {
+                      "total": len(report),
+                      "identified": len(published),
+                      "withheld": len(report) - len(published),
+                      "reviewed_candidate_count": (None if len(report) > MAX_PROCESSED_FINDINGS else
+                                                    sum(1 for item in candidates if item["reviewed_candidate"])),
+                      "acknowledged": 0,
+                      "unresolved": len(report),
+                      "identities": published,
+                  }
+                  print(json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
+                  return 0
+              except Exception:
+                  return 2
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          # CI_FINDING_IDENTITY_PARSER_END
+          PY
+            then
+              chmod 600 "$identity_json_file" || { IDENTITY_JSON='UNAVAILABLE'; fail SCANNER_ERROR 1; }
+              IDENTITY_JSON="$(cat -- "$identity_json_file")"
+              if ! jq -e --argjson expected "$TOTAL_FINDINGS" '
+                type == "object"
+                and .total == $expected
+                and (.identified | type == "number" and . >= 0 and . <= 20)
+                and (.withheld | type == "number" and . >= 0 and . <= $expected)
+                and (.reviewed_candidate_count == null or (.reviewed_candidate_count | type == "number" and . >= 0 and . <= $expected))
+                and .acknowledged == 0
+                and .unresolved == $expected
+                and (.identified == (.identities | length))
+                and (.identities | type == "array" and length <= 20)
+                and all(.identities[];
+                  type == "object"
+                  and (.rule | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"))
+                  and (.path | type == "string" and length <= 512 and (test("^[A-Za-z0-9._/-]+(?: [A-Za-z0-9._/-]+)*$") or test("^[A-Za-z0-9._/-]+$")))
+                  and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
+                  and (.blob | type == "string" and test("^[0-9a-f]{40}$"))
+                  and (.identity | type == "string" and test("^[0-9a-f]{64}$"))
+                  and (.start | type == "number" and . >= 1)
+                  and (.end | type == "number" and . >= 1)
+                  and (.end >= .start)
+                  and ((.start_column == null and .end_column == null)
+                    or ((.start_column | type == "number" and . >= 1)
+                    and (.end_column | type == "number" and . >= 1)
+                    and (.start_column <= 1000000)
+                    and (.end_column <= 1000000)
+                    and (.end_column >= .start_column)))
+                  and (.source_tree == "commit" or .source_tree == "parent")
+                  and (.reviewed_candidate | type == "boolean")
+                )
+              ' <<<"$IDENTITY_JSON" >/dev/null 2>"$workspace/finding-identities-summary-validation.stderr"; then
+                REPORT_VALID='invalid'
+                IDENTITY_JSON='UNAVAILABLE'
+                WITHHELD_IDENTITIES="$TOTAL_FINDINGS"
+                REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
+                fail SCANNER_ERROR 1
+              fi
+              WITHHELD_IDENTITIES="$(jq -r '.withheld' <<<"$IDENTITY_JSON")"
+              REVIEWED_CANDIDATE_COUNT="$(jq -r '.reviewed_candidate_count // "UNAVAILABLE"' <<<"$IDENTITY_JSON")"
+              REPORT_VALID='valid'
+            else
+              REPORT_VALID='invalid'
+              IDENTITY_JSON='UNAVAILABLE'
+              WITHHELD_IDENTITIES="$TOTAL_FINDINGS"
+              REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
+              fail SCANNER_ERROR 1
+            fi
           fi
 
           if ! read_remote_refs; then

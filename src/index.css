@@ -1,6 +1,13 @@
 
 @import "tailwindcss";
 
+@layer utilities {
+  :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+}
+
 :root {
   font-family: Inter, Arial, sans-serif;
   color: #111827;
@@ -594,4 +601,19 @@ body.admin-dark .admin-profile-menu {
 .form-input:focus {
   border-color: #10b981;
   box-shadow: 0 0 0 2px rgb(16 185 129 / 10%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

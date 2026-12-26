@@ -1,13 +1,9 @@
 
-import { useState } from 'react'
-import { Search } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
-import NotificationBell from './NotificationBell'
 import AdminProfileMenu from './AdminProfileMenu'
 
-export default function AdminTopbar({ onMenuClick }) {
+export default function AdminTopbar({ onMenuClick, menuTriggerRef, menuExpanded }) {
   const location = useLocation()
-  const [search, setSearch] = useState('')
 
   const currentPage =
     location.pathname === '/admin'
@@ -29,13 +25,16 @@ export default function AdminTopbar({ onMenuClick }) {
 
   return (
     <header className="sticky top-0 z-20 flex min-h-[76px] items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 md:px-7">
-      {/* LEFT SIDE: Menu, breadcrumb, page title and search */}
+      {/* LEFT SIDE: Menu and page title */}
       <div className="flex min-w-0 items-center gap-4">
         <button
+          ref={menuTriggerRef}
           type="button"
           onClick={onMenuClick}
-          aria-label="Toggle sidebar"
-          className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+          aria-label={menuExpanded ? 'Close admin navigation' : 'Open admin navigation'}
+          aria-expanded={menuExpanded}
+          aria-controls="mobile-admin-sidebar"
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 text-slate-600 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 lg:hidden"
         >
           <span className="text-xl">☰</span>
         </button>
@@ -50,32 +49,14 @@ export default function AdminTopbar({ onMenuClick }) {
           </h2>
         </div>
 
-        {/* Search */}
-        <label className="hidden w-56 items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-4 py-2.5 md:flex lg:w-[300px]">
-          <Search
-            size={18}
-            className="shrink-0 text-slate-400"
-          />
-
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search anything..."
-            className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
-          />
-        </label>
       </div>
 
-      {/* RIGHT SIDE: Date, notifications and ONE admin profile */}
+      {/* RIGHT SIDE: Date and authenticated admin profile */}
       <div className="flex shrink-0 items-center gap-3 md:gap-5">
         {/* Current date */}
         <p className="hidden text-xs text-slate-500 xl:block">
           {today}
         </p>
-
-        {/* Notification bell */}
-        <NotificationBell />
 
         {/* Divider */}
         <div className="hidden h-9 border-l border-slate-200 sm:block" />

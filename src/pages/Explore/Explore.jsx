@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Globe, BookOpen, GraduationCap, Building2, Award, BarChart3, ArrowRight
 } from 'lucide-react'
@@ -10,8 +10,8 @@ const EXPLORE_SECTIONS = [
     iconBg: 'bg-emerald-50',
     iconColor: 'text-emerald-600',
     title: 'Countries',
-    desc: 'Browse 40+ destinations and compare tuition, work rights, visa approval rates, and post-study opportunities.',
-    tag: '40+ Destinations',
+    desc: 'Browse active destination profiles listed on FuturePath.',
+    tag: 'Active destinations',
     tagColor: 'bg-emerald-100 text-emerald-700',
     to: '/countries',
     cta: 'Browse all countries',
@@ -22,8 +22,8 @@ const EXPLORE_SECTIONS = [
     iconBg: 'bg-blue-50',
     iconColor: 'text-blue-600',
     title: 'Visas',
-    desc: 'Understand student, work, and visit visa requirements, fees, processing times and checklists for every country.',
-    tag: '3 Visa Types',
+    desc: 'Browse published visa guidance. Confirm current requirements with official government sources before applying.',
+    tag: 'Published guidance',
     tagColor: 'bg-blue-100 text-blue-700',
     to: '/visas',
     cta: 'View visa information',
@@ -34,8 +34,8 @@ const EXPLORE_SECTIONS = [
     iconBg: 'bg-purple-50',
     iconColor: 'text-purple-600',
     title: 'Courses',
-    desc: 'Search thousands of degree programs across Cyber Security, Nursing, Engineering, Business, and more.',
-    tag: '10,000+ Courses',
+    desc: 'Browse published course listings currently available on FuturePath.',
+    tag: 'FuturePath catalog',
     tagColor: 'bg-purple-100 text-purple-700',
     to: '/courses',
     cta: 'Find your course',
@@ -46,8 +46,8 @@ const EXPLORE_SECTIONS = [
     iconBg: 'bg-amber-50',
     iconColor: 'text-amber-600',
     title: 'Universities',
-    desc: 'Explore 3,800+ universities worldwide. Compare rankings, fees, IELTS requirements, and intake dates.',
-    tag: '3,800+ Universities',
+    desc: 'Browse published universities currently listed on FuturePath.',
+    tag: 'FuturePath catalog',
     tagColor: 'bg-amber-100 text-amber-700',
     to: '/universities',
     cta: 'Search universities',
@@ -58,8 +58,8 @@ const EXPLORE_SECTIONS = [
     iconBg: 'bg-teal-50',
     iconColor: 'text-teal-600',
     title: 'Scholarships',
-    desc: 'Discover 180+ scholarships by country, degree level, and field of study. Find funding that fits your profile.',
-    tag: '180+ Scholarships',
+    desc: 'Browse published scholarship opportunities currently listed on FuturePath.',
+    tag: 'FuturePath catalog',
     tagColor: 'bg-teal-100 text-teal-700',
     to: '/scholarships',
     cta: 'Find scholarships',
@@ -70,19 +70,12 @@ const EXPLORE_SECTIONS = [
     iconBg: 'bg-gray-100',
     iconColor: 'text-gray-600',
     title: 'Country Comparison',
-    desc: 'Select up to 3 countries and compare tuition, visa fees, work rights, approval rates, and living costs side by side.',
-    tag: 'Side-by-side',
+    desc: 'Select up to 5 active countries and compare published FuturePath catalog listings. Counts are not nationwide totals.',
+    tag: 'Catalog listings',
     tagColor: 'bg-gray-100 text-gray-600',
     to: '/compare',
     cta: 'Compare countries',
   },
-]
-
-const QUICK_STATS = [
-  { value: '40+',   label: 'Countries'         },
-  { value: '3800+', label: 'Universities'       },
-  { value: '180+',  label: 'Scholarships'       },
-  { value: '120+',  label: 'Verified agencies'  },
 ]
 
 export default function Explore() {
@@ -101,29 +94,15 @@ export default function Explore() {
         </div>
 
         {/* ── Quick stats bar ── */}
-        <div className="grid grid-cols-4 gap-3 mb-10">
-          {QUICK_STATS.map(s => (
-            <div
-              key={s.label}
-              className="bg-white rounded-xl border border-gray-100 py-4 text-center"
-            >
-              <div className="text-xl font-bold mb-0.5" style={{ color: '#0D5C3A' }}>
-                {s.value}
-              </div>
-              <div className="text-xs text-gray-500">{s.label}</div>
-            </div>
-          ))}
-        </div>
-
         {/* ── Section cards 2-column grid ── */}
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {EXPLORE_SECTIONS.map(sec => {
             const Icon = sec.icon
             return (
-              <div
+              <Link
                 key={sec.id}
-                className="bg-white rounded-2xl border border-gray-100 p-6 hover:shadow-md transition-all duration-200 group cursor-pointer"
-                onClick={() => navigate(sec.to)}
+                to={sec.to}
+                className="group rounded-2xl border border-gray-100 bg-white p-6 transition-all duration-200 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
               >
                 {/* Icon + tag row */}
                 <div className="flex items-start justify-between mb-4">
@@ -156,7 +135,7 @@ export default function Explore() {
                     className="group-hover:translate-x-1 transition-transform duration-200"
                   />
                 </div>
-              </div>
+              </Link>
             )
           })}
         </div>
@@ -175,8 +154,9 @@ export default function Explore() {
             </div>
           </div>
           <button
+            type="button"
             onClick={() => navigate('/eligibility')}
-            className="bg-white text-sm font-bold px-5 py-2.5 rounded-lg hover:bg-gray-50 transition-colors flex-shrink-0 ml-6"
+            className="ml-6 flex min-h-11 flex-shrink-0 items-center rounded-lg bg-white px-5 py-2.5 text-sm font-bold transition-colors hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             style={{ color: '#0D5C3A' }}
           >
             Check eligibility →

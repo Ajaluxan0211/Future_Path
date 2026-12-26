@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   BookOpen,
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import API_URL from '../../config/api'
+import useDialogFocus from '../../hooks/useDialogFocus'
 
 const inputClass =
   'mt-1.5 w-full rounded-xl border border-slate-200 bg-[#EFF4FF] px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-[#087653] focus:ring-2 focus:ring-emerald-100'
@@ -59,6 +60,7 @@ async function apiRequest(path, options = {}) {
   const response = await fetch(API_URL + path, {
     ...options,
     credentials: 'include',
+    cache: 'no-store',
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
@@ -98,10 +100,10 @@ function parseDuration(value) {
 }
 
 function formatDuration(course) {
-  if (course.durationMin == null) return '—'
+  if (course.durationMin == null) return 'â€”'
   const min = Number(course.durationMin)
   const max = course.durationMax == null ? min : Number(course.durationMax)
-  const quantity = min === max ? String(min) : min + '–' + max
+  const quantity = min === max ? String(min) : min + 'â€“' + max
   const unit = (course.durationUnit || '').toLowerCase()
   return quantity + ' ' + unit + (min === 1 && max === 1 ? '' : 's')
 }
@@ -110,7 +112,7 @@ function universityNames(course) {
   return (course.universities || [])
     .map((relation) => relation.university?.name)
     .filter(Boolean)
-    .join(', ') || '—'
+    .join(', ') || 'â€”'
 }
 
 function toForm(course = null) {
@@ -141,7 +143,7 @@ function toForm(course = null) {
     universityIds: (course.universities || [])
       .map((relation) => relation.university?.id)
       .filter(Boolean),
-    duration: formatDuration(course) === '—' ? '' : formatDuration(course),
+    duration: formatDuration(course) === 'â€”' ? '' : formatDuration(course),
     englishRequirement: course.englishRequirement || '',
     tuitionAmount: course.tuitionAmount == null ? '' : String(course.tuitionAmount),
     tuitionCurrency: course.tuitionCurrency || 'USD',
@@ -367,6 +369,8 @@ export default function CoursesIntegrated() {
     setEditingCourse(null)
   }
 
+  const drawerDialogRef = useDialogFocus(Boolean(drawerMode && editingCourse), closeDrawer)
+
   function updateEditing(field, value) {
     setEditingCourse((current) => ({ ...current, [field]: value }))
   }
@@ -408,7 +412,7 @@ export default function CoursesIntegrated() {
     if (duration === null) {
       setNotice({
         type: 'error',
-        text: 'Enter duration as a value and unit, such as “2 Years” or “3-4 Years”.',
+        text: 'Enter duration as a value and unit, such as â€œ2 Yearsâ€ or â€œ3-4 Yearsâ€.',
       })
       return
     }
@@ -461,7 +465,7 @@ export default function CoursesIntegrated() {
 
   async function archiveCourse(course) {
     const confirmed = window.confirm(
-      'Archive “' + course.title + '”? It will be removed from the active course list.',
+      'Archive â€œ' + course.title + 'â€? It will be removed from the active course list.',
     )
     if (!confirmed) return
     setNotice(null)
@@ -606,28 +610,28 @@ export default function CoursesIntegrated() {
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Total Courses"
-          value={metrics ? metrics.total.toLocaleString() : '—'}
+          value={metrics ? metrics.total.toLocaleString() : 'â€”'}
           note="All statuses"
           icon={BookOpen}
           color="bg-emerald-100 text-emerald-800"
         />
         <MetricCard
           label="Draft Courses"
-          value={metrics ? metrics.draft.toLocaleString() : '—'}
+          value={metrics ? metrics.draft.toLocaleString() : 'â€”'}
           note="Needs review"
           icon={AlertTriangle}
           color="bg-red-100 text-red-700"
         />
         <MetricCard
           label="Published Courses"
-          value={metrics ? metrics.published.toLocaleString() : '—'}
+          value={metrics ? metrics.published.toLocaleString() : 'â€”'}
           note="Public catalog"
           icon={CheckCircle}
           color="bg-blue-100 text-blue-800"
         />
         <MetricCard
           label="Archived Courses"
-          value={metrics ? metrics.archived.toLocaleString() : '—'}
+          value={metrics ? metrics.archived.toLocaleString() : 'â€”'}
           note="Not active"
           icon={SlidersHorizontal}
           color="bg-violet-100 text-violet-800"
@@ -649,7 +653,7 @@ export default function CoursesIntegrated() {
                 setPage(1)
               }}
               placeholder="Search title, subject, category or university..."
-              className="w-full rounded-xl border border-slate-200 bg-[#EFF4FF] py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#087653]"
+              className="w-full rounded-xl border border-slate-200 bg-[#EFF4FF] py-2.5 pl-9 pr-3 text-sm outline-none focus:border-[#087653] focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
             />
           </label>
           <select
@@ -738,7 +742,7 @@ export default function CoursesIntegrated() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Loading courses…</td></tr>
+                <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">Loading coursesâ€¦</td></tr>
               ) : courses.length === 0 ? (
                 <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-500">No courses match your filters.</td></tr>
               ) : courses.map((course) => (
@@ -758,7 +762,7 @@ export default function CoursesIntegrated() {
                   <td className="max-w-[220px] px-4 py-4 text-slate-700">{universityNames(course)}</td>
                   <td className="px-4 py-4">
                     {course.country?.flag && <span className="mr-1.5">{course.country.flag}</span>}
-                    {course.country?.name || '—'}
+                    {course.country?.name || 'â€”'}
                   </td>
                   <td className="px-4 py-4">
                     <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs">{course.category}</span>
@@ -766,10 +770,10 @@ export default function CoursesIntegrated() {
                   </td>
                   <td className="whitespace-nowrap px-4 py-4 font-medium text-[#075B3B]">
                     {course.tuitionAmount == null
-                      ? '—'
+                      ? 'â€”'
                       : (course.tuitionCurrency || '') + ' ' + Number(course.tuitionAmount).toLocaleString()}
                   </td>
-                  <td className="px-4 py-4">{course.englishRequirement || '—'}</td>
+                  <td className="px-4 py-4">{course.englishRequirement || 'â€”'}</td>
                   <td className="px-4 py-4">
                     <span
                       className={
@@ -822,10 +826,10 @@ export default function CoursesIntegrated() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-4 py-4">
           <div className="text-sm text-slate-500">
-            Showing <span className="font-semibold text-slate-800">{rangeStart}–{rangeEnd}</span>
+            Showing <span className="font-semibold text-slate-800">{rangeStart}â€“{rangeEnd}</span>
             {' '}of {pagination.total || 0} courses
             {selectedIds.length > 0 && (
-              <span className="ml-2 text-[#087653]">· {selectedIds.length} selected</span>
+              <span className="ml-2 text-[#087653]">Â· {selectedIds.length} selected</span>
             )}
           </div>
           <div className="flex items-center gap-2">
@@ -853,13 +857,15 @@ export default function CoursesIntegrated() {
           <button
             type="button"
             aria-label="Close course panel"
+            aria-hidden="true"
+            tabIndex={-1}
             onClick={closeDrawer}
             className="absolute inset-0 bg-slate-950/30"
           />
-          <aside className="relative z-10 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+          <aside ref={drawerDialogRef} role="dialog" aria-modal="true" aria-labelledby="course-editor-title" tabIndex={-1} className="relative z-10 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
             <div className="flex items-start justify-between border-b border-slate-100 px-5 py-5 sm:px-6">
               <div>
-                <h2 className="text-xl font-bold text-slate-900">
+                <h2 id="course-editor-title" className="text-xl font-bold text-slate-900">
                   {drawerMode === 'create' ? 'Add Course' : drawerMode === 'view' ? 'Course Details' : 'Edit Course'}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
@@ -867,8 +873,9 @@ export default function CoursesIntegrated() {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={closeDrawer}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
                 aria-label="Close"
               >
                 <X size={20} />
@@ -912,7 +919,7 @@ export default function CoursesIntegrated() {
                     </select>
                     {countriesLoading && (
                       <span className="mt-1 block text-xs text-slate-500">
-                        Loading active countries…
+                        Loading active countriesâ€¦
                       </span>
                     )}
                     {!countriesLoading && activeCountries.length === 0 && (
@@ -945,7 +952,7 @@ export default function CoursesIntegrated() {
                     {!editingCourse.countryId ? (
                       <p className="text-sm text-slate-500">Select a country to load its universities.</p>
                     ) : universityLoading ? (
-                      <p className="text-sm text-slate-500">Loading universities…</p>
+                      <p className="text-sm text-slate-500">Loading universitiesâ€¦</p>
                     ) : universityError ? (
                       <p className="text-sm text-red-700">{universityError}</p>
                     ) : universityOptions.length === 0 ? (
@@ -1054,7 +1061,7 @@ export default function CoursesIntegrated() {
                     className="inline-flex items-center gap-2 rounded-xl bg-[#075B3B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#06492F] disabled:opacity-50"
                   >
                     <CheckCircle size={16} />
-                    {isSaving ? 'Saving…' : drawerMode === 'create' ? 'Create Draft' : 'Save Changes'}
+                    {isSaving ? 'Savingâ€¦' : drawerMode === 'create' ? 'Create Draft' : 'Save Changes'}
                   </button>
                 )}
               </div>

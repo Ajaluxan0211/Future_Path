@@ -34,22 +34,19 @@ const Storie = lazy(() => import('../pages/Storie/Storie'))
 
 const Login = lazy(() => import('../pages/Auth/Login'))
 const ForgotPassword = lazy(() => import('../pages/Auth/ForgotPassword'))
+const ResetPassword = lazy(() => import('../pages/Auth/ResetPassword'))
 const SignUp = lazy(() => import('../pages/Auth/SignUp'))
 const StudentRegister = lazy(() => import('../pages/Auth/StudentRegister'))
 const AgencyRegister = lazy(() => import('../pages/Auth/AgencyRegister'))
-const AdminRegister = lazy(() => import('../pages/Auth/AdminRegister'))
+const AdminLogin = lazy(() => import('../pages/Auth/AdminLogin'))
 const AgencyApplicationStatus = lazy(() => import('../pages/Agencies/AgencyApplicationStatus'))
 const NotFound = lazy(() => import('../pages/NotFound'))
 
 const AdminRoutes = lazy(() => import('./AdminRoutes'))
 const RequireStudent = lazy(() => import('./RequireStudent'))
 const RequireAgency = lazy(() => import('./RequireAgency'))
-const AgencyLayout = lazy(() => import('../layouts/AgencyLayout'))
-const AgencyDashboard = lazy(() => import('../pages/AgencyDashboard/AgencyDashboard'))
 const AgencyProfileSettings = lazy(() => import('../pages/AgencyProfileSettings/AgencyProfileSettings'))
 const AgencyEnquiries = lazy(() => import('../pages/AgencyEnquiries/AgencyEnquiries'))
-const StudentLayout = lazy(() => import('../layouts/StudentLayout'))
-const StudentDashboard = lazy(() => import('../pages/StudentDashboard/StudentDashboard'))
 const StudentProfile = lazy(() => import('../pages/StudentProfile/StudentProfile'))
 const StudentEnquiries = lazy(() => import('../pages/StudentEnquiries/StudentEnquiries'))
 
@@ -60,21 +57,32 @@ const FOOTER_ROUTES = [
   '/report',
   '/report-scam',
   '/stories',
+  '/student/profile',
+  '/student/enquiries',
+  '/agency/application-status',
+  '/agency/profile',
+  '/agency/enquiries',
 ]
+
+function AccountPage({ children }) {
+  return (
+    <div className="min-h-[55vh] bg-[#F0F7F4] px-4 py-6 sm:px-6 sm:py-8">
+      <div className="mx-auto w-full max-w-7xl">{children}</div>
+    </div>
+  )
+}
 
 export default function AppRoutes() {
   const { pathname } = useLocation()
 
   const isAdminRoute = pathname.startsWith('/admin')
-  const isStudentRoute = pathname.startsWith('/student')
-  const isAgencyRoute = pathname.startsWith('/agency')
   const showFooter = FOOTER_ROUTES.includes(pathname) || pathname.startsWith('/visas/')
 
   return (
     <div className="min-h-screen w-full">
       <ScrollToTop />
 
-      {!isAdminRoute && !isStudentRoute && !isAgencyRoute && <Navbar />}
+      {!isAdminRoute && <Navbar />}
 
       <Suspense fallback={<RouteLoading />}>
         <Routes>
@@ -133,6 +141,7 @@ export default function AppRoutes() {
         {/* Authentication */}
         <Route path="/login" element={<Login />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/register" element={<SignUp />} />
         <Route
           path="/register/student"
@@ -142,38 +151,21 @@ export default function AppRoutes() {
           path="/register/agency"
           element={<AgencyRegister />}
         />
-        <Route path="/admin-register" element={<AdminRegister />} />
+        {/* Administrator authentication is standalone and separate from public sign-in. */}
+        <Route path="/admin/login" element={<AdminLogin />} />
 
-        {/* Protected agency workspace */}
-        <Route
-          path="/agency"
-          element={
-            <RequireAgency>
-              <AgencyLayout />
-            </RequireAgency>
-          }
-        >
-          <Route index element={<Navigate to="dashboard" replace />} />
-          <Route path="dashboard" element={<AgencyDashboard />} />
-          <Route path="application-status" element={<AgencyApplicationStatus />} />
-          <Route path="profile" element={<AgencyProfileSettings />} />
-          <Route path="enquiries" element={<AgencyEnquiries />} />
-        </Route>
+        {/* Legacy dashboard URLs go home; account pages use the public site chrome. */}
+        <Route path="/student" element={<Navigate to="/" replace />} />
+        <Route path="/student/dashboard" element={<Navigate to="/" replace />} />
+        <Route path="/agency" element={<Navigate to="/" replace />} />
+        <Route path="/agency/dashboard" element={<Navigate to="/" replace />} />
 
-        {/* Student dashboard */}
-        <Route
-          path="/student"
-          element={
-            <RequireStudent>
-              <StudentLayout />
-            </RequireStudent>
-          }
-        >
-          <Route index element={<Navigate to="dashboard" replace />} />
-          <Route path="dashboard" element={<StudentDashboard />} />
-          <Route path="profile" element={<StudentProfile />} />
-          <Route path="enquiries" element={<StudentEnquiries />} />
-        </Route>
+        <Route path="/student/profile" element={<RequireStudent><AccountPage><StudentProfile /></AccountPage></RequireStudent>} />
+        <Route path="/student/enquiries" element={<RequireStudent><AccountPage><StudentEnquiries /></AccountPage></RequireStudent>} />
+
+        <Route path="/agency/application-status" element={<RequireAgency><AccountPage><AgencyApplicationStatus /></AccountPage></RequireAgency>} />
+        <Route path="/agency/profile" element={<RequireAgency><AccountPage><AgencyProfileSettings /></AccountPage></RequireAgency>} />
+        <Route path="/agency/enquiries" element={<RequireAgency><AccountPage><AgencyEnquiries /></AccountPage></RequireAgency>} />
 
         {/* Admin dashboard */}
         <Route path="/admin/*" element={<AdminRoutes />} />
@@ -183,7 +175,7 @@ export default function AppRoutes() {
         </Routes>
       </Suspense>
 
-      {!isAdminRoute && !isStudentRoute && !isAgencyRoute && showFooter && <Footer />}
+      {!isAdminRoute && showFooter && <Footer />}
     </div>
   )
 }

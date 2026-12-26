@@ -1,6 +1,8 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { withAdminAuditTransaction } from "../services/adminAudit.js";
+import { changedFieldNames, persistedValuesEqual } from "../services/adminMutationMetadata.js";
 import {
   paginationResponse,
   parseCatalogStatus,
@@ -14,6 +16,23 @@ import {
 
 const publicRoutes = express.Router();
 const adminRoutes = express.Router();
+const NOT_FOUND = "ADMIN_AUDIT_MUTATION_NOT_FOUND";
+
+function controlError(code, message = code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function sameVisaChildren(existing = [], incoming = [], type) {
+  const fields = type === "requirements"
+    ? ["title", "kind", "details", "isRequired", "sortOrder"]
+    : ["title", "description", "sortOrder"];
+  const normalize = (items) => items
+    .map((item) => Object.fromEntries(fields.map((field) => [field, item[field]])))
+    .sort((left, right) => left.sortOrder - right.sortOrder || JSON.stringify(left).localeCompare(JSON.stringify(right)));
+  return persistedValuesEqual(normalize(existing), normalize(incoming));
+}
 const include = {
   country: { select: { id: true, name: true, code: true } },
   requirements: { orderBy: { sortOrder: "asc" } },
@@ -176,57 +195,96 @@ adminRoutes.get("/:id", async (req, res) => {
   } catch (error) { return sendPrismaError(res, error, "Admin visa detail error:"); }
 });
 
-adminRoutes.post("/", async (req, res) => {
-  const { data, requirements, steps, error } = validateVisa(req.body ?? {});
-  if (error) return res.status(400).json({ success: false, message: error });
-  if (req.body?.status !== undefined && String(req.body.status).toUpperCase() !== "DRAFT") return res.status(400).json({ success: false, message: "New visa records must start in DRAFT status." });
-  try {
-    const country = await prisma.country.findUnique({ where: { id: data.countryId }, select: { id: true } });
-    if (!country) return res.status(400).json({ success: false, message: "countryId does not match an existing country." });
-    const visa = await prisma.visa.create({
-      data: {
-        ...data,
-        requirements: { create: requirements ?? [] },
-        steps: { create: steps ?? [] },
-      },
-      include: adminInclude,
-    });
-    return res.status(201).json({ success: true, visa });
-  } catch (err) { return sendPrismaError(res, err, "Admin visa create error:"); }
-});
+export function createAdminVisaMutationHandlers({ db = prisma, auditTransaction = withAdminAuditTransaction } = {}) {
+  return {
+    create: async (req, res) => {
+      const { data, requirements, steps, error } = validateVisa(req.body ?? {});
+      if (error) return res.status(400).json({ success: false, message: error });
+      if (req.body?.status !== undefined && String(req.body.status).toUpperCase() !== "DRAFT") return res.status(400).json({ success: false, message: "New visa records must start in DRAFT status." });
+      try {
+        const visa = await auditTransaction(db, req, async (transaction, audit) => {
+          const country = await transaction.country.findUnique({ where: { id: data.countryId }, select: { id: true } });
+          if (!country) throw controlError("ADMIN_AUDIT_VALIDATION", "countryId does not match an existing country.");
+          const created = await transaction.visa.create({
+            data: { ...data, requirements: { create: requirements ?? [] }, steps: { create: steps ?? [] } },
+            include: adminInclude,
+          });
+          await audit.record({ action: "visa.create", resourceType: "VISA", resourceId: created.id, metadata: { status: created.status } });
+          return created;
+        });
+        return res.status(201).json({ success: true, visa });
+      } catch (error) {
+        if (error?.code === "ADMIN_AUDIT_VALIDATION") return res.status(400).json({ success: false, message: error.message });
+        return sendPrismaError(res, error, "Admin visa create error:");
+      }
+    },
+    update: async (req, res) => {
+      const { data, requirements, steps, error } = validateVisa(req.body ?? {}, true);
+      if (error) return res.status(400).json({ success: false, message: error });
+      if (req.body?.status !== undefined) {
+        const status = parseCatalogStatus(req.body.status);
+        if (status.error) return res.status(400).json({ success: false, message: status.error });
+        data.status = status.value;
+      }
+      try {
+        const visa = await auditTransaction(db, req, async (transaction, audit) => {
+          const existing = await transaction.visa.findUnique({
+            where: { id: req.params.id },
+            include: { requirements: { orderBy: { sortOrder: "asc" } }, steps: { orderBy: { sortOrder: "asc" } } },
+          });
+          if (!existing) throw controlError(NOT_FOUND);
+          if (data.countryId && !(await transaction.country.findUnique({ where: { id: data.countryId }, select: { id: true } }))) {
+            throw controlError("ADMIN_AUDIT_VALIDATION", "countryId does not match an existing country.");
+          }
+          const feeAmount = data.feeAmount !== undefined ? data.feeAmount : existing.feeAmount;
+          const feeCurrency = data.feeCurrency !== undefined ? data.feeCurrency : existing.feeCurrency;
+          if ((feeAmount != null) !== (feeCurrency != null)) throw controlError("ADMIN_AUDIT_VALIDATION", "feeAmount and feeCurrency must be provided together.");
+          const processingMin = data.processingMin !== undefined ? data.processingMin : existing.processingMin;
+          const processingMax = data.processingMax !== undefined ? data.processingMax : existing.processingMax;
+          if (processingMin != null && processingMax != null && Number(processingMin) > Number(processingMax)) throw controlError("ADMIN_AUDIT_VALIDATION", "processingMin cannot exceed processingMax.");
 
-adminRoutes.patch("/:id", async (req, res) => {
-  const { data, requirements, steps, error } = validateVisa(req.body ?? {}, true);
-  if (error) return res.status(400).json({ success: false, message: error });
-  if (req.body?.status !== undefined) {
-    const status = parseCatalogStatus(req.body.status);
-    if (status.error) return res.status(400).json({ success: false, message: status.error });
-    data.status = status.value;
-  }
-  try {
-    const current = await prisma.visa.findUnique({ where: { id: req.params.id }, select: { feeAmount: true, feeCurrency: true, processingMin: true, processingMax: true } });
-    if (!current) return res.status(404).json({ success: false, message: "Visa record not found." });
-    if (data.countryId && !(await prisma.country.findUnique({ where: { id: data.countryId }, select: { id: true } }))) {
-      return res.status(400).json({ success: false, message: "countryId does not match an existing country." });
-    }
-    const feeAmount = data.feeAmount !== undefined ? data.feeAmount : current.feeAmount;
-    const feeCurrency = data.feeCurrency !== undefined ? data.feeCurrency : current.feeCurrency;
-    if ((feeAmount != null) !== (feeCurrency != null)) return res.status(400).json({ success: false, message: "feeAmount and feeCurrency must be provided together." });
-    const processingMin = data.processingMin !== undefined ? data.processingMin : current.processingMin;
-    const processingMax = data.processingMax !== undefined ? data.processingMax : current.processingMax;
-    if (processingMin != null && processingMax != null && Number(processingMin) > Number(processingMax)) return res.status(400).json({ success: false, message: "processingMin cannot exceed processingMax." });
-    if (requirements !== undefined) data.requirements = { deleteMany: {}, create: requirements };
-    if (steps !== undefined) data.steps = { deleteMany: {}, create: steps };
-    const visa = await prisma.visa.update({ where: { id: req.params.id }, data, include: adminInclude });
-    return res.json({ success: true, visa });
-  } catch (err) { return sendPrismaError(res, err, "Admin visa update error:"); }
-});
+          const changedFields = changedFieldNames(existing, data);
+          if (requirements !== undefined && !sameVisaChildren(existing.requirements, requirements, "requirements")) changedFields.push("requirements");
+          if (steps !== undefined && !sameVisaChildren(existing.steps, steps, "steps")) changedFields.push("steps");
+          if (requirements !== undefined) data.requirements = { deleteMany: {}, create: requirements };
+          if (steps !== undefined) data.steps = { deleteMany: {}, create: steps };
+          const updated = await transaction.visa.update({ where: { id: req.params.id }, data, include: adminInclude });
+          const metadata = { changedFields };
+          if (changedFields.includes("status")) {
+            metadata.previousStatus = existing.status;
+            metadata.newStatus = updated.status;
+          }
+          await audit.record({ action: "visa.update", resourceType: "VISA", resourceId: existing.id, metadata });
+          return updated;
+        });
+        return res.json({ success: true, visa });
+      } catch (error) {
+        if (error?.code === NOT_FOUND || error?.code === "P2025") return res.status(404).json({ success: false, message: "Visa record not found." });
+        if (error?.code === "ADMIN_AUDIT_VALIDATION") return res.status(400).json({ success: false, message: error.message });
+        return sendPrismaError(res, error, "Admin visa update error:");
+      }
+    },
+    archive: async (req, res) => {
+      try {
+        const visa = await auditTransaction(db, req, async (transaction, audit) => {
+          const existing = await transaction.visa.findUnique({ where: { id: req.params.id }, select: { id: true, status: true } });
+          if (!existing) throw controlError(NOT_FOUND);
+          const updated = await transaction.visa.update({ where: { id: req.params.id }, data: { status: "ARCHIVED" } });
+          await audit.record({ action: "visa.archive", resourceType: "VISA", resourceId: existing.id, metadata: { previousStatus: existing.status, newStatus: updated.status } });
+          return updated;
+        });
+        return res.json({ success: true, visa });
+      } catch (error) {
+        if (error?.code === NOT_FOUND || error?.code === "P2025") return res.status(404).json({ success: false, message: "Visa record not found." });
+        return sendPrismaError(res, error, "Admin visa archive error:");
+      }
+    },
+  };
+}
 
-adminRoutes.delete("/:id", async (req, res) => {
-  try {
-    const visa = await prisma.visa.update({ where: { id: req.params.id }, data: { status: "ARCHIVED" } });
-    return res.json({ success: true, visa });
-  } catch (error) { return sendPrismaError(res, error, "Admin visa archive error:"); }
-});
+const visaMutationHandlers = createAdminVisaMutationHandlers();
+adminRoutes.post("/", visaMutationHandlers.create);
+adminRoutes.patch("/:id", visaMutationHandlers.update);
+adminRoutes.delete("/:id", visaMutationHandlers.archive);
 
 export { publicRoutes as visaRoutes, adminRoutes as adminVisaRoutes };

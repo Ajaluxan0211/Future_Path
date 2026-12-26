@@ -85,6 +85,12 @@ enum EnquiryStatus {
   SPAM
 }
 
+enum AuditOutcome {
+  SUCCEEDED
+  FAILED
+  DENIED
+}
+
 // ==========================================
 // USER MODEL
 // ==========================================
@@ -97,6 +103,10 @@ model User {
   role      UserRole @default(USER)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  sessionVersion         Int      @default(0)
+  passwordResetTokenHash String?  @unique @db.VarChar(64)
+  passwordResetExpiresAt DateTime?
 
   agency  Agency?
   reviews Review[]
@@ -476,4 +486,22 @@ model AgencyEnquiry {
 
   @@index([agencyId, status, submittedAt])
   @@index([userId, submittedAt])
+}
+
+model AuditEvent {
+  id            String       @id @default(cuid())
+  actorUserId   String
+  action        String       @db.VarChar(100)
+  resourceType  String       @db.VarChar(50)
+  resourceId    String?      @db.VarChar(128)
+  outcome       AuditOutcome
+  metadata      Json         @default("{}") @db.JsonB
+  correlationId String?      @db.VarChar(128)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "AuditEvent_createdAt_id_idx")
+  @@index([actorUserId, createdAt(sort: Desc), id(sort: Desc)], map: "AuditEvent_actor_createdAt_id_idx")
+  @@index([resourceType, resourceId, createdAt(sort: Desc), id(sort: Desc)], map: "AuditEvent_resource_createdAt_id_idx")
+  @@index([action, createdAt(sort: Desc), id(sort: Desc)], map: "AuditEvent_action_createdAt_id_idx")
+  @@index([correlationId], map: "AuditEvent_correlationId_idx")
 }

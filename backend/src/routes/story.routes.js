@@ -2,8 +2,24 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { withAdminAuditTransaction } from "../services/adminAudit.js";
+import { persistedValuesEqual } from "../services/adminMutationMetadata.js";
 
-const router = express.Router();
+const NOT_FOUND = "ADMIN_AUDIT_STORY_NOT_FOUND";
+
+function controlError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+export function createStoryRouter({
+  db = prisma,
+  authenticate = requireAuth,
+  authorizeAdmin = requireAdmin,
+  auditTransaction = withAdminAuditTransaction,
+} = {}) {
+  const router = express.Router();
 
 // --------------------------------------------------
 // PUBLIC: Get approved stories
@@ -11,7 +27,7 @@ const router = express.Router();
 // --------------------------------------------------
 router.get("/", async (_req, res) => {
   try {
-    const stories = await prisma.story.findMany({
+    const stories = await db.story.findMany({
       where: {
         status: "APPROVED",
       },
@@ -49,7 +65,7 @@ router.get("/", async (_req, res) => {
 // POST /api/stories
 // Requires login
 // --------------------------------------------------
-router.post("/", requireAuth, async (req, res) => {
+router.post("/", authenticate, async (req, res) => {
   try {
     // In the current Prisma schema, student accounts use USER.
     if (req.user.role !== "USER") {
@@ -104,7 +120,7 @@ router.post("/", requireAuth, async (req, res) => {
     }
 
     // Save the story using the authenticated user's database ID.
-    const story = await prisma.story.create({
+    const story = await db.story.create({
       data: {
         authorName: cleanAuthorName,
         destination: cleanDestination,
@@ -143,9 +159,9 @@ router.post("/", requireAuth, async (req, res) => {
 // ADMIN: Get all stories
 // GET /api/stories/admin/all
 // --------------------------------------------------
-router.get("/admin/all", requireAuth, requireAdmin, async (_req, res) => {
+router.get("/admin/all", authenticate, authorizeAdmin, async (_req, res) => {
   try {
-    const stories = await prisma.story.findMany({
+    const stories = await db.story.findMany({
       include: {
         user: {
           select: {
@@ -166,7 +182,7 @@ router.get("/admin/all", requireAuth, requireAdmin, async (_req, res) => {
       },
     });
 
-    const counts = await prisma.story.groupBy({
+    const counts = await db.story.groupBy({
       by: ["status"],
       _count: {
         id: true,
@@ -201,7 +217,7 @@ router.get("/admin/all", requireAuth, requireAdmin, async (_req, res) => {
 // ADMIN: Update story status / featured / admin note
 // PATCH /api/stories/admin/:id
 // --------------------------------------------------
-router.patch("/admin/:id", requireAuth, requireAdmin, async (req, res) => {
+router.patch("/admin/:id", authenticate, authorizeAdmin, async (req, res) => {
   try {
     const { status, featured, adminNote } = req.body;
 
@@ -248,11 +264,41 @@ router.patch("/admin/:id", requireAuth, requireAdmin, async (req, res) => {
       });
     }
 
-    const story = await prisma.story.update({
-      where: {
-        id: req.params.id,
-      },
-      data,
+    const story = await auditTransaction(db, req, async (transaction, audit) => {
+      const existing = await transaction.story.findUnique({
+        where: { id: req.params.id },
+        select: { id: true, status: true, featured: true, adminNote: true },
+      });
+      if (!existing) throw controlError(NOT_FOUND);
+
+      const updated = await transaction.story.update({
+        where: { id: req.params.id },
+        data,
+      });
+
+      const changedFields = [];
+      const metadata = { changedFields };
+      if (data.status !== undefined && !persistedValuesEqual(existing.status, data.status)) {
+        changedFields.push("status");
+        metadata.previousStatus = existing.status;
+        metadata.newStatus = updated.status;
+      }
+      if (data.featured !== undefined && !persistedValuesEqual(existing.featured, data.featured)) {
+        changedFields.push("featured");
+        metadata.previousFeatured = existing.featured;
+        metadata.newFeatured = updated.featured;
+      }
+      const adminNoteChanged = data.adminNote !== undefined && !persistedValuesEqual(existing.adminNote, data.adminNote);
+      if (adminNoteChanged) changedFields.push("adminNote");
+      metadata.adminNoteChanged = adminNoteChanged;
+
+      await audit.record({
+        action: "story.update",
+        resourceType: "STORY",
+        resourceId: existing.id,
+        metadata,
+      });
+      return updated;
     });
 
     return res.json({
@@ -263,7 +309,7 @@ router.patch("/admin/:id", requireAuth, requireAdmin, async (req, res) => {
   } catch (error) {
     console.error("Admin update story error:", error);
 
-    if (error.code === "P2025") {
+    if (error?.code === NOT_FOUND || error?.code === "P2025") {
       return res.status(404).json({
         success: false,
         message: "Story not found.",
@@ -281,12 +327,22 @@ router.patch("/admin/:id", requireAuth, requireAdmin, async (req, res) => {
 // ADMIN: Delete a story
 // DELETE /api/stories/admin/:id
 // --------------------------------------------------
-router.delete("/admin/:id", requireAuth, requireAdmin, async (req, res) => {
+router.delete("/admin/:id", authenticate, authorizeAdmin, async (req, res) => {
   try {
-    await prisma.story.delete({
-      where: {
-        id: req.params.id,
-      },
+    await auditTransaction(db, req, async (transaction, audit) => {
+      const existing = await transaction.story.findUnique({
+        where: { id: req.params.id },
+        select: { id: true },
+      });
+      if (!existing) throw controlError(NOT_FOUND);
+
+      await transaction.story.delete({ where: { id: req.params.id } });
+      await audit.record({
+        action: "story.delete",
+        resourceType: "STORY",
+        resourceId: existing.id,
+        metadata: {},
+      });
     });
 
     return res.json({
@@ -296,7 +352,7 @@ router.delete("/admin/:id", requireAuth, requireAdmin, async (req, res) => {
   } catch (error) {
     console.error("Admin delete story error:", error);
 
-    if (error.code === "P2025") {
+    if (error?.code === NOT_FOUND || error?.code === "P2025") {
       return res.status(404).json({
         success: false,
         message: "Story not found.",
@@ -310,4 +366,7 @@ router.delete("/admin/:id", requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-export default router;
+  return router;
+}
+
+export default createStoryRouter();

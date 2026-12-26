@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
@@ -22,6 +22,7 @@ import {
   YAxis,
 } from 'recharts'
 import API_BASE_URL from '../../config/api'
+import useAuth from '../../auth/useAuth'
 
 const AGENCY_STATUS_COLORS = {
   PENDING: '#F59E0B',
@@ -99,9 +100,9 @@ function LoadingDashboard() {
 }
 
 function formatDate(value, options = { month: 'short', day: 'numeric', year: 'numeric' }) {
-  if (!value) return '—'
+  if (!value) return 'â€”'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-US', options)
+  return Number.isNaN(date.getTime()) ? 'â€”' : date.toLocaleDateString('en-US', options)
 }
 
 function EmptyPanelMessage({ children }) {
@@ -113,6 +114,7 @@ function EmptyPanelMessage({ children }) {
 }
 
 export default function Dashboard() {
+  const { user } = useAuth()
   const [period, setPeriod] = useState('30')
   const [retryCount, setRetryCount] = useState(0)
   const [dashboard, setDashboard] = useState(null)
@@ -131,12 +133,19 @@ export default function Dashboard() {
           {
             method: 'GET',
             credentials: 'include',
+            cache: 'no-store',
             headers: { Accept: 'application/json' },
             signal: controller.signal,
           },
         )
         const body = await response.json().catch(() => null)
-        if (!response.ok || body?.success !== true) {
+        if (
+          !response.ok ||
+          body?.success !== true ||
+          !body.metrics ||
+          !Array.isArray(body.registrations) ||
+          !Array.isArray(body.agencyApplicationsByStatus)
+        ) {
           throw new Error('Dashboard request failed.')
         }
 
@@ -172,10 +181,10 @@ export default function Dashboard() {
 
   if (loadState === 'error') {
     return (
-      <div className="rounded-xl border border-red-200 bg-white p-8 text-center shadow-sm">
+      <div role="alert" className="rounded-xl border border-red-200 bg-white p-8 text-center shadow-sm">
         <AlertTriangle className="mx-auto text-red-600" size={28} />
         <h1 className="mt-3 text-lg font-bold text-slate-900">Dashboard data is unavailable</h1>
-        <p className="mt-1 text-sm text-slate-600">We couldn’t load the dashboard right now. Please try again.</p>
+        <p className="mt-1 text-sm text-slate-600">We couldnâ€™t load the dashboard right now. Please try again.</p>
         <button
           type="button"
           onClick={() => setRetryCount((count) => count + 1)}
@@ -228,8 +237,8 @@ export default function Dashboard() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 md:text-2xl">Welcome back, Admin!</h1>
-          <p className="mt-1 text-sm text-slate-500">Here’s what’s happening on your platform today.</p>
+          <h1 className="break-words text-xl font-bold tracking-tight text-slate-900 md:text-2xl">Welcome back, {user?.name?.trim() || 'Administrator'}!</h1>
+          <p className="mt-1 text-sm text-slate-500">Hereâ€™s whatâ€™s happening on your platform today.</p>
         </div>
         <div className="text-right text-xs text-slate-500">
           <p>{formatDate(dashboard.generatedAt, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>
@@ -364,7 +373,7 @@ export default function Dashboard() {
           </div>
         </Panel>
 
-        <Panel title="Tasks & Alerts" action={<TableLink to="/admin/notifications">View All</TableLink>}>
+        <Panel title="Current Platform Alerts">
           <div className="divide-y divide-slate-100">
             {alerts.map(({ title, count, icon: Icon, color, to }) => (
               <Link to={to} key={title} className="flex items-center gap-2 py-3 hover:bg-slate-50">
@@ -378,7 +387,7 @@ export default function Dashboard() {
       </div>
 
       <p className="pb-2 text-center text-[10px] text-slate-400">
-        Live platform data · Updated {formatDate(dashboard.generatedAt, { hour: 'numeric', minute: '2-digit' })}
+        Live platform data Â· Updated {formatDate(dashboard.generatedAt, { hour: 'numeric', minute: '2-digit' })}
       </p>
     </div>
   )

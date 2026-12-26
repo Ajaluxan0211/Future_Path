@@ -5,26 +5,13 @@ import jwt from "jsonwebtoken";
 import prisma from "../lib/prisma.js";
 import { requireAuth } from "../middleware/auth.js";
 import { loginRateLimit, registrationRateLimit } from "../middleware/rateLimit.js";
-
-const router = Router();
+import { createSessionToken } from "../services/sessionTokens.js";
 
 const roleMap = {
   student: "USER",
   agency: "AGENCY",
   admin: "ADMIN",
 };
-
-function createToken(user) {
-  if (!process.env.JWT_SECRET) {
-    throw new Error("JWT_SECRET is missing from backend .env");
-  }
-
-  return jwt.sign(
-    { userId: user.id },
-    process.env.JWT_SECRET,
-    { expiresIn: "1d", algorithm: "HS256" }
-  );
-}
 
 function publicUser(user) {
   return {
@@ -42,6 +29,14 @@ function containsControlCharacters(value) {
   }
   return false;
 }
+
+export function createAuthRouter({
+  db = prisma,
+  authenticate = requireAuth,
+  sessionToken = createSessionToken,
+  secretProvider = () => process.env.JWT_SECRET,
+} = {}) {
+const router = Router();
 
 // STUDENT REGISTRATION
 // Public registration always creates USER accounts.
@@ -96,7 +91,7 @@ router.post("/register", registrationRateLimit, async (req, res) => {
       });
     }
 
-    const existingUser = await prisma.user.findUnique({
+    const existingUser = await db.user.findUnique({
       where: { email: normalizedEmail },
     });
 
@@ -109,7 +104,7 @@ router.post("/register", registrationRateLimit, async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(password, 12);
 
-    const user = await prisma.user.create({
+    const user = await db.user.create({
       data: {
         name: fullName,
         email: normalizedEmail,
@@ -164,7 +159,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
       });
     }
 
-    const user = await prisma.user.findUnique({
+    const user = await db.user.findUnique({
       where: { email: normalizedEmail },
     });
 
@@ -196,7 +191,7 @@ router.post("/login", loginRateLimit, async (req, res) => {
       });
     }
 
-    const token = createToken(user);
+    const token = sessionToken(user);
 
     res.cookie("token", token, {
       httpOnly: true,
@@ -221,23 +216,62 @@ router.post("/login", loginRateLimit, async (req, res) => {
   }
 });
 
-// LOGOUT
-router.post("/logout", (req, res) => {
-  res.clearCookie("token", {
+// Logout revokes all sessions for the account. A stale or expired token can
+// clear this browser's cookie but cannot increment a newer session version.
+router.post("/logout", async (req, res) => {
+  const clearSessionCookie = () => res.clearCookie("token", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
   });
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
+  const token = req.cookies?.token || bearerToken;
 
-  return res.json({
-    success: true,
-    message: "Logged out successfully.",
-  });
+  if (!token) {
+    clearSessionCookie();
+    return res.json({ success: true, allSessionsInvalidated: false, message: "Signed out of this browser." });
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(token, secretProvider(), { algorithms: ["HS256"], ignoreExpiration: true });
+  } catch {
+    clearSessionCookie();
+    return res.json({ success: true, allSessionsInvalidated: false, message: "Signed out of this browser." });
+  }
+
+  if (
+    typeof decoded?.userId !== "string" ||
+    !Number.isSafeInteger(decoded.sessionVersion) ||
+    decoded.sessionVersion < 0
+  ) {
+    clearSessionCookie();
+    return res.json({ success: true, allSessionsInvalidated: false, message: "Signed out of this browser." });
+  }
+
+  try {
+    const result = await db.user.updateMany({
+      where: { id: decoded.userId, sessionVersion: decoded.sessionVersion },
+      data: { sessionVersion: { increment: 1 } },
+    });
+    clearSessionCookie();
+    return res.json({
+      success: true,
+      allSessionsInvalidated: result.count === 1,
+      message: result.count === 1 ? "Logged out on all devices." : "Signed out of this browser.",
+    });
+  } catch {
+    return res.status(503).json({
+      success: false,
+      message: "Unable to invalidate all sessions right now. Please retry.",
+    });
+  }
 });
 // CHECK CURRENT LOGIN SESSION
 // GET /api/auth/me
-router.get("/me", requireAuth, (req, res) => {
+router.get("/me", authenticate, (req, res) => {
   return res.json({
     success: true,
     user: publicUser(req.user),
@@ -246,7 +280,7 @@ router.get("/me", requireAuth, (req, res) => {
 
 // Update only the authenticated student's own display name.
 // The target user is taken exclusively from requireAuth's verified session.
-router.patch("/me", requireAuth, async (req, res) => {
+router.patch("/me", authenticate, async (req, res) => {
   if (req.user.role !== "USER") {
     return res.status(403).json({
       success: false,
@@ -291,7 +325,7 @@ router.patch("/me", requireAuth, async (req, res) => {
   }
 
   try {
-    const user = await prisma.user.update({
+    const user = await db.user.update({
       where: { id: req.user.id },
       data: { name },
       select: {
@@ -316,4 +350,7 @@ router.patch("/me", requireAuth, async (req, res) => {
   }
 });
 
-export default router;
+return router;
+}
+
+export default createAuthRouter();

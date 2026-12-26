@@ -272,7 +272,7 @@ export default function Scholarships() {
                 onChange={(event) => updateParams({ q: event.target.value }, true)}
                 placeholder="Search scholarships or providers..."
                 aria-label="Search scholarships"
-                className="w-full rounded-lg border border-gray-200 bg-white py-3 pl-10 pr-3 text-sm text-gray-800 outline-none transition-colors focus:border-green-700"
+                className="w-full rounded-lg border border-gray-200 bg-white py-3 pl-10 pr-3 text-sm text-gray-800 outline-none transition-colors focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
               />
             </label>
 
@@ -283,7 +283,7 @@ export default function Scholarships() {
                 onChange={(event) => chooseCountry(event.target.value)}
                 disabled={countriesLoading || Boolean(countriesError)}
                 aria-label="Filter scholarships by active country"
-                className="min-w-0 max-w-full w-full rounded-lg border border-gray-200 bg-white px-3 py-3 text-sm text-gray-700 outline-none focus:border-green-700 disabled:bg-gray-50"
+                className="min-w-0 max-w-full w-full rounded-lg border border-gray-200 bg-white px-3 py-3 text-sm text-gray-700 outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1 disabled:bg-gray-50"
               >
                 <option value="">All countries</option>
                 {countries.map((country) => <option key={country.id} value={country.id}>{country.name}</option>)}
@@ -298,7 +298,7 @@ export default function Scholarships() {
                 onChange={(event) => updateParams({ fundingType: event.target.value }, true)}
                 placeholder="Funding type..."
                 aria-label="Filter by exact funding type"
-                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-3 text-sm text-gray-700 outline-none focus:border-green-700"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-3 text-sm text-gray-700 outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
               />
               <datalist id="scholarship-funding-options">
                 {fundingTypes.map((type) => <option key={type} value={type} />)}

@@ -4,6 +4,74 @@ node_modules/
 # Environment variables and secrets
 .env
 .env.*
+/.envrc
+/.envrc.*
+!.env.example
+!.env.template
+!.env.sample
+
+# Private credentials and certificate containers
+*.credentials
+credentials.json
+credentials.local.json
+secrets.json
+secrets.local.json
+*.pem
+*.key
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Local database files and backup archives. Prisma migration SQL remains trackable.
+*.dump
+*.pgdump
+*.backup
+*.bak
+*.sql.gz
+*.db
+*.sqlite
+*.sqlite3
+*.mdb
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+/backup/
+/backups/
+/database-backups/
+/db-backups/
+/restore-artifacts/
+/restore-check/
+/FuturePath_Backups/
+/FuturePath_Secure_Backups/
 
 # Uploaded agency documents
 uploads/
+
+# Local logs and temporary output
+logs/
+*.log
+*.tmp
+*.temp
+*.swp
+*.swo
+*.orig
+*.rej
+/tmp/
+/temp/
+/.tmp/
+/.temp/
+
+# Browser captures and generated test/build output
+/screenshots/
+/browser-captures/
+/browser-artifacts/
+/playwright-report/
+/test-results/
+/coverage/
+/dist/
+/build/

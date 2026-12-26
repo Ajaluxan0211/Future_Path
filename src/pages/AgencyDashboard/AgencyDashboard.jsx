@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { ArrowRight, Building2, ClipboardCheck, ExternalLink, Globe2, Inbox, RefreshCw, UserRound } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
@@ -47,6 +47,7 @@ export default function AgencyDashboard() {
         const response = await fetch(API_URL, {
           method: 'GET',
           credentials: 'include',
+          cache: 'no-store',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         })
@@ -93,6 +94,7 @@ export default function AgencyDashboard() {
         const response = await fetch(`${API_BASE_URL}/api/agency/enquiries?page=1&pageSize=1`, {
           method: 'GET',
           credentials: 'include',
+          cache: 'no-store',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         })

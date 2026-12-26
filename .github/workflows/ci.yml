@@ -1,0 +1,1173 @@
+name: FuturePath CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - feature/codex-development
+      - main
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-ci:
+    name: backend-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/futurepath_ci?schema=public
+      JWT_SECRET: ci-only-synthetic-value-not-a-credential
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "1"
+      SMTP_SECURE: "true"
+      SMTP_USER: ci-only
+      SMTP_PASSWORD: ci-only-synthetic-value-not-a-credential
+      EMAIL_FROM: ci@futurepath-ci.invalid
+      PUBLIC_APP_URL: https://futurepath-ci.invalid
+      FRONTEND_URL: https://futurepath-ci.invalid
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install backend dependencies
+        run: npm ci --no-audit
+        working-directory: backend
+
+      - name: Validate Prisma schema
+        run: npm exec -- prisma validate
+        working-directory: backend
+
+      - name: Generate Prisma Client
+        run: npm exec -- prisma generate
+        working-directory: backend
+
+      - name: Run backend regression suite
+        run: npm test
+        working-directory: backend
+
+      - name: Require Linux document symlink test to execute and pass
+        shell: bash
+        working-directory: backend
+        run: |
+          report_file="$RUNNER_TEMP/agency-document-symlink.tap"
+          test_name='^private document symlinks are rejected$'
+          trap 'rm -f "$report_file"' EXIT
+
+          set +e
+          node --test --test-reporter=tap --test-name-pattern="$test_name" test/agencyVerificationDocument.routes.test.js >"$report_file" 2>&1
+          test_status=$?
+          set -e
+
+          if [ "$test_status" -ne 0 ]; then
+            echo "::error title=Document symlink test::The focused Node test process failed (exit ${test_status})."
+            exit "$test_status"
+          fi
+
+          if ! grep -Eq '^ok [0-9]+ - private document symlinks are rejected$' "$report_file"; then
+            echo "::error title=Document symlink test::The required test was missing, skipped, or did not report a passing TAP result."
+            exit 1
+          fi
+
+          echo "PASS: the private document symlink rejection test executed without a skip."
+
+  frontend-ci:
+    name: frontend-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VITE_API_URL: https://api.futurepath-ci.invalid
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install frontend dependencies
+        run: npm ci --no-audit
+
+      - name: Run frontend lint
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
+
+  history-secret-scan:
+    name: history-secret-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Verify scanner and scan current public branch history
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          export LC_ALL=C
+          export GIT_CONFIG_NOSYSTEM=1
+          export GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_TERMINAL_PROMPT=0
+          export GIT_PAGER=cat
+          unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_REPLACE_REF_BASE
+          unset GIT_TRACE GIT_TRACE_SETUP GIT_TRACE_PACKET GIT_TRACE_PERFORMANCE GIT_TRACE2 GIT_TRACE2_EVENT
+          unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+
+          readonly REMOTE_URL='https://github.com/Ajaluxan0211/Future_Path.git'
+          readonly MAIN_REF='refs/heads/main'
+          readonly FEATURE_REF='refs/heads/feature/codex-development'
+          readonly SCANNER_VERSION='8.30.1'
+          readonly ARCHIVE_NAME='gitleaks_8.30.1_linux_x64.tar.gz'
+          readonly ARCHIVE_SHA256='551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+          readonly REVISION_ARGS='--root --full-history --diff-merges=separate --no-ext-diff --no-textconv --text refs/heads/main refs/heads/feature/codex-development'
+          readonly CONFIG_SOURCE_COMMIT='83d9cd684c87d95d656c1458ef04895a7f1cbd8e'
+          readonly CONFIG_SOURCE_URL='https://raw.githubusercontent.com/gitleaks/gitleaks/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/config/gitleaks.toml'
+          readonly CONFIG_SOURCE_SHA256='e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf'
+          readonly CONFIG_EFFECTIVE_SHA256='9ad910b401b67eba450292914a458152b1d75b26d85e59964ef6992fe7dc9db5'
+          readonly CONFIG_CORRECTION_ID='global-boolean-null-whole-value-regex-v1'
+          readonly CONFIG_ID='full-official-v8.30.1-config;empty-ignore-directory;ignore-inline-allow;no-baseline;redact=100;report=json;finding-exit=3;timeout=600'
+          readonly SYNTHETIC_CONTROL_ID='allowlist-nonliteral-controls-v1'
+          readonly FINDING_IDENTITY_POLICY='FuturePath-finding-identity-v1'
+          readonly FINDING_IDENTITY_LIMIT='20'
+
+          RESULT_STATUS='SCANNER_ERROR'
+          RESULT_EXIT=1
+          MAIN_SHA='UNAVAILABLE'
+          FEATURE_SHA='UNAVAILABLE'
+          REACHABLE_COUNT='UNAVAILABLE'
+          REFERENCE_FINGERPRINT='UNAVAILABLE'
+          CONFIG_SOURCE_ACTUAL='UNAVAILABLE'
+          CONFIG_EFFECTIVE_ACTUAL='UNAVAILABLE'
+          SCANNER_EXIT='UNAVAILABLE'
+          TOTAL_FINDINGS='UNAVAILABLE'
+          UNRESOLVED_FINDINGS='UNAVAILABLE'
+          WITHHELD_IDENTITIES='UNAVAILABLE'
+          REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
+          SYNTHETIC_CONTROL_STATUS='NOT_RUN'
+          LITERAL_REGEX_STATUS='NOT_RUN'
+          IDENTITY_JSON='{"total":0,"identified":0,"withheld":0,"reviewed_candidate_count":0,"identities":[]}'
+          REPORT_EXISTS='NOT_TESTED'
+          REPORT_VALID='NOT_TESTED'
+          REFERENCE_STABILITY='NOT_TESTED'
+          CLEANUP_STATUS='NOT_CREATED'
+          SCAN_STARTED_AT='NOT_STARTED'
+          SCAN_COMPLETED_AT='NOT_COMPLETED'
+          workspace=''
+          CURRENT_CHECKPOINT='INITIALIZATION'
+          PRIMARY_FAILURE_CHECKPOINT=''
+          PRIMARY_FAILURE_CATEGORY=''
+          PRIMARY_FAILURE_EXIT=''
+          PRIMARY_FAILURE_LINE='UNAVAILABLE'
+          SECONDARY_FAILURE_CATEGORY=''
+          LAST_PROBE_LABEL='NOT_RUN'
+
+          set_checkpoint() {
+            local requested="$1"
+            case "$requested" in
+              INITIALIZATION|ENVIRONMENT_PREFLIGHT|REMOTE_REFERENCE_DISCOVERY|EVENT_VALIDATION|PRIVATE_WORKSPACE_CREATION|REPOSITORY_INITIALIZATION|REPOSITORY_FETCH|REACHABILITY_COMPLETENESS|ARCHIVE_DOWNLOAD|ARCHIVE_INTEGRITY|SCANNER_EXTRACTION|SCANNER_VERSION_VERIFICATION|CONFIG_DIRECTORY_CREATION|CONFIG_DOWNLOAD|CONFIG_SOURCE_INTEGRITY|CONFIG_TRANSFORMATION|CONFIG_EFFECTIVE_INTEGRITY|SYNTHETIC_FIXTURE_GENERATION|SYNTHETIC_REPOSITORY_CREATION|REFERENCE_FINGERPRINT|HISTORY_SCANNER_EXECUTION|REPORT_VALIDATION|FINDING_IDENTITY_PROJECTION|REFERENCE_STABILITY|CLEANUP|SUMMARY_WRITING)
+                CURRENT_CHECKPOINT="$requested"
+                ;;
+              SYNTHETIC_PROBE_false-original|SYNTHETIC_PROBE_false-corrected|SYNTHETIC_PROBE_true-original|SYNTHETIC_PROBE_true-corrected|SYNTHETIC_PROBE_null-original|SYNTHETIC_PROBE_null-corrected|SYNTHETIC_PROBE_ordinary-original|SYNTHETIC_PROBE_ordinary-corrected|SYNTHETIC_PROBE_negative-corrected|SYNTHETIC_PROBE_literal-original|SYNTHETIC_PROBE_literal-corrected)
+                CURRENT_CHECKPOINT="$requested"
+                ;;
+              *)
+                CURRENT_CHECKPOINT='INITIALIZATION'
+                ;;
+            esac
+            printf 'CHECKPOINT|phase=%s|status=STARTED\n' "$CURRENT_CHECKPOINT"
+          }
+
+          complete_checkpoint() {
+            printf 'CHECKPOINT|phase=%s|status=PASS\n' "$CURRENT_CHECKPOINT"
+          }
+
+          set_primary_failure() {
+            local category="$1" status="$2" line="$3"
+            case "$category" in
+              INCOMPLETE_COVERAGE|STALE_REFERENCE|SCANNER_ERROR|SYNTHETIC_CONTROL_FAILED|UNEXPECTED_COMMAND_FAILURE|CLEANUP_FAILED|SUMMARY_WRITE_FAILED) ;;
+              *) category='UNEXPECTED_COMMAND_FAILURE' ;;
+            esac
+            if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+              PRIMARY_FAILURE_CHECKPOINT="$CURRENT_CHECKPOINT"
+              PRIMARY_FAILURE_CATEGORY="$category"
+              if [[ "$status" =~ ^[0-9]+$ ]]; then PRIMARY_FAILURE_EXIT="$status"; else PRIMARY_FAILURE_EXIT='UNAVAILABLE'; fi
+              if [[ "$line" =~ ^[0-9]+$ ]]; then PRIMARY_FAILURE_LINE="$line"; else PRIMARY_FAILURE_LINE='UNAVAILABLE'; fi
+            fi
+          }
+
+          fail() {
+            RESULT_STATUS="$1"
+            RESULT_EXIT="$2"
+            set_primary_failure "$1" "$2" "${BASH_LINENO[0]:-UNAVAILABLE}"
+            exit "$RESULT_EXIT"
+          }
+
+          record_unexpected_failure() {
+            local status="$1" line="$2"
+            set_primary_failure 'UNEXPECTED_COMMAND_FAILURE' "$status" "$line"
+            RESULT_STATUS='SCANNER_ERROR'
+            RESULT_EXIT=1
+            exit 1
+          }
+
+          trap 'record_unexpected_failure "$?" "$LINENO"' ERR
+
+          coverage_is_complete() {
+            local main_sha="$1" feature_sha="$2" shallow="$3" missing="$4"
+            local replace_refs="$5" grafts="$6" alternates="$7" exact_refs="$8"
+            [[ "$main_sha" =~ ^[0-9a-f]{40}$ && "$feature_sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+            [[ "$shallow" == false && "$missing" == false ]] || return 1
+            [[ "$replace_refs" == false && "$grafts" == false && "$alternates" == false ]] || return 1
+            [[ "$exact_refs" == true ]]
+          }
+
+          references_are_stable() {
+            local before_main="$1" before_feature="$2" after_main="$3" after_feature="$4"
+            [[ "$before_main" =~ ^[0-9a-f]{40}$ && "$before_feature" =~ ^[0-9a-f]{40}$ ]] || return 1
+            [[ "$after_main" =~ ^[0-9a-f]{40}$ && "$after_feature" =~ ^[0-9a-f]{40}$ ]] || return 1
+            [[ "$before_main" == "$after_main" && "$before_feature" == "$after_feature" ]]
+          }
+
+          classify_scan_result() {
+            local report_state="$1" scan_exit="$2" finding_count="$3"
+            [[ "$report_state" == valid && "$finding_count" =~ ^[0-9]+$ ]] || { printf '%s\n' 'SCANNER_ERROR'; return; }
+            if [[ "$scan_exit" == 0 && "$finding_count" == 0 ]]; then
+              printf '%s\n' 'CLEAN'
+            elif [[ "$scan_exit" == 3 && "$finding_count" =~ ^[1-9][0-9]*$ ]]; then
+              printf '%s\n' 'FINDINGS'
+            else
+              printf '%s\n' 'SCANNER_ERROR'
+            fi
+          }
+
+          run_synthetic_probe() {
+            local label="$1" config="$2" repository="$3" expected_exit="$4" expected_count="$5" expected_rule="$6"
+            local report="$workspace/synthetic-controls/${label}.json"
+            local stdout="$workspace/synthetic-controls/${label}.stdout"
+            local stderr="$workspace/synthetic-controls/${label}.stderr"
+            local actual_exit='UNAVAILABLE' actual_count='UNAVAILABLE' actual_rule='UNAVAILABLE'
+            local report_exists='false' report_valid='false' probe_category=''
+            local safe_label='UNEXPECTED' safe_expected_rule='UNEXPECTED'
+            case "$label" in
+              false-original|false-corrected|true-original|true-corrected|null-original|null-corrected|ordinary-original|ordinary-corrected|negative-corrected|literal-original|literal-corrected) safe_label="$label" ;;
+              *) probe_category='PROBE_LABEL_INVALID' ;;
+            esac
+            case "$expected_rule" in
+              '') safe_expected_rule='NONE' ;;
+              generic-api-key|aws-access-token) safe_expected_rule="$expected_rule" ;;
+              *) probe_category='PROBE_EXPECTATION_INVALID' ;;
+            esac
+            if [[ ! "$expected_exit" =~ ^(0|3)$ || ! "$expected_count" =~ ^(0|1)$ ]]; then
+              probe_category='PROBE_EXPECTATION_INVALID'
+            fi
+            LAST_PROBE_LABEL="$safe_label"
+            set_checkpoint "SYNTHETIC_PROBE_${safe_label}"
+            if [[ -n "$probe_category" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
+            if [[ -e "$report" || -L "$report" || -e "$stdout" || -L "$stdout" || -e "$stderr" || -L "$stderr" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_ARTIFACT_COLLISION|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if "$gitleaks" git \
+              --log-opts='--root --full-history --diff-merges=separate --no-ext-diff --no-textconv --text refs/heads/probe' \
+              --config="$config" \
+              --gitleaks-ignore-path="$empty_ignore_dir" \
+              --ignore-gitleaks-allow \
+              --redact=100 \
+              --exit-code=3 \
+              --report-format=json \
+              --report-path="$report" \
+              --timeout=60 \
+              --no-banner \
+              "$repository" >"$stdout" 2>"$stderr"; then
+              actual_exit=0
+            else
+              actual_exit="$?"
+            fi
+            if [[ -e "$report" || -L "$report" ]]; then report_exists='true'; fi
+            if [[ -L "$stdout" || ! -f "$stdout" || -L "$stderr" || ! -f "$stderr" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_OUTPUT_ACCESS_FAILED|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if [[ "$report_exists" != true || -L "$report" || ! -f "$report" ]]; then
+              if [[ "$actual_exit" == 126 || "$actual_exit" == 127 ]]; then
+                probe_category='PROBE_PROCESS_LAUNCH_FAILED'
+              else
+                probe_category='PROBE_REPORT_MISSING_OR_UNSAFE'
+              fi
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
+            if ! chmod 600 "$report"; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_ACCESS_FAILED|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if ! jq -e '
+              type == "array"
+              and all(.[]; type == "object" and (.RuleID | type == "string" and length > 0) and .Secret == "REDACTED")
+            ' "$report" >/dev/null 2>"$workspace/synthetic-controls/${label}.report-validation.stderr"; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_INVALID|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            report_valid='true'
+            if ! actual_count="$(jq -r 'length' "$report" 2>"$workspace/synthetic-controls/${label}.report-count.stderr")" || [[ ! "$actual_count" =~ ^[0-9]+$ ]]; then
+              actual_count='UNAVAILABLE'
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_COUNT_UNAVAILABLE|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if [[ "$actual_count" == 0 ]]; then
+              actual_rule='NONE'
+            elif [[ "$actual_count" == 1 ]]; then
+              local reported_rule
+              reported_rule="$(jq -r '.[0].RuleID' "$report" 2>"$workspace/synthetic-controls/${label}.rule.stderr")" || reported_rule='UNEXPECTED'
+              case "$reported_rule" in
+                generic-api-key|aws-access-token) actual_rule="$reported_rule" ;;
+                *) actual_rule='UNEXPECTED' ;;
+              esac
+            else
+              actual_rule='UNEXPECTED'
+            fi
+            if [[ "$actual_exit" != "$expected_exit" ]]; then
+              probe_category='PROBE_EXIT_CODE_MISMATCH'
+            elif [[ "$actual_count" != "$expected_count" ]]; then
+              probe_category='PROBE_FINDING_COUNT_MISMATCH'
+            elif [[ "$actual_rule" != "${expected_rule:-NONE}" ]]; then
+              probe_category='PROBE_RULE_MISMATCH'
+            fi
+            if [[ -n "$probe_category" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
+            printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|status=PASS\n' \
+              "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+              "$safe_expected_rule" "$actual_rule"
+            complete_checkpoint
+          }
+
+          reference_fingerprint() {
+            local repository="$1" main_ref="$2" main_sha="$3" feature_ref="$4" feature_sha="$5"
+            local revision_args="$6" scanner_version="$7" archive_sha="$8" source_commit="$9"
+            local source_sha="${10}" effective_sha="${11}" correction_id="${12}" config_id="${13}"
+            local inventory_file="${14}" synthetic_control_id="${15}" identity_policy="${16}"
+            {
+              printf 'format=FuturePath-history-scan-v3\n'
+              printf 'repository=%s\n' "$repository"
+              printf 'branch=%s|%s\n' "$main_ref" "$main_sha"
+              printf 'branch=%s|%s\n' "$feature_ref" "$feature_sha"
+              printf 'revision-arguments=%s\n' "$revision_args"
+              printf 'scanner-version=%s\n' "$scanner_version"
+              printf 'scanner-archive-sha256=%s\n' "$archive_sha"
+              printf 'official-config-source-commit=%s\n' "$source_commit"
+              printf 'official-config-source-sha256=%s\n' "$source_sha"
+              printf 'effective-config-sha256=%s\n' "$effective_sha"
+              printf 'configuration-correction=%s\n' "$correction_id"
+              printf 'configuration-identity=%s\n' "$config_id"
+              printf 'synthetic-control-identity=%s\n' "$synthetic_control_id"
+              printf 'finding-identity-policy=%s\n' "$identity_policy"
+              LC_ALL=C sort -u -- "$inventory_file" | while IFS= read -r commit_sha; do
+                printf 'reachable-commit=%s\n' "$commit_sha"
+              done
+            } | sha256sum | awk '{print $1}'
+          }
+
+          read_remote_refs() {
+            local remote_output main_count feature_count
+            if ! remote_output="$(git ls-remote --heads "$REMOTE_URL" "$MAIN_REF" "$FEATURE_REF" 2>/dev/null)"; then
+              return 1
+            fi
+            main_count="$(printf '%s\n' "$remote_output" | awk -v ref="$MAIN_REF" '$2 == ref { count++ } END { print count + 0 }')"
+            feature_count="$(printf '%s\n' "$remote_output" | awk -v ref="$FEATURE_REF" '$2 == ref { count++ } END { print count + 0 }')"
+            [[ "$main_count" == 1 && "$feature_count" == 1 ]] || return 1
+            MAIN_SHA="$(printf '%s\n' "$remote_output" | awk -v ref="$MAIN_REF" '$2 == ref { print $1 }')"
+            FEATURE_SHA="$(printf '%s\n' "$remote_output" | awk -v ref="$FEATURE_REF" '$2 == ref { print $1 }')"
+            [[ "$MAIN_SHA" =~ ^[0-9a-f]{40}$ && "$FEATURE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          }
+
+          write_summary() {
+            [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || return 1
+            {
+              printf '# Git history secret scan\n\n'
+              printf -- '- Result: `%s`\n' "$RESULT_STATUS"
+              printf -- '- Diagnostic checkpoint: `%s`\n' "${PRIMARY_FAILURE_CHECKPOINT:-NONE}"
+              printf -- '- Diagnostic category: `%s`\n' "${PRIMARY_FAILURE_CATEGORY:-NONE}"
+              printf -- '- Diagnostic exit status: `%s`\n' "${PRIMARY_FAILURE_EXIT:-NONE}"
+              printf -- '- Diagnostic script line: `%s`\n' "$PRIMARY_FAILURE_LINE"
+              printf -- '- Secondary diagnostic category: `%s`\n' "${SECONDARY_FAILURE_CATEGORY:-NONE}"
+              printf -- '- Scanner: Gitleaks `%s`\n' "$SCANNER_VERSION"
+              printf -- '- Official Linux archive SHA-256: `%s`\n' "$ARCHIVE_SHA256"
+              printf -- '- Official configuration source commit: `%s`\n' "$CONFIG_SOURCE_COMMIT"
+              printf -- '- Official configuration source SHA-256: `%s`\n' "$CONFIG_SOURCE_ACTUAL"
+              printf -- '- Effective corrected configuration SHA-256: `%s`\n' "$CONFIG_EFFECTIVE_ACTUAL"
+              printf -- '- Configuration correction: `%s`\n' "$CONFIG_CORRECTION_ID"
+              printf -- '- Synthetic runtime controls: `%s` (`%s`)\n' "$SYNTHETIC_CONTROL_STATUS" "$SYNTHETIC_CONTROL_ID"
+              printf -- '- Exact literal regex semantics: `%s` (scanner-level detection of short literals is not claimed)\n' "$LITERAL_REGEX_STATUS"
+              printf -- '- Finding identity policy: `%s`\n' "$FINDING_IDENTITY_POLICY"
+              printf -- '- Scope: reachable Git commit history from `%s` and `%s`\n' "$MAIN_REF" "$FEATURE_REF"
+              printf -- '- Main SHA: `%s`\n' "$MAIN_SHA"
+              printf -- '- Feature SHA: `%s`\n' "$FEATURE_SHA"
+              printf -- '- Reachable commit count: `%s`\n' "$REACHABLE_COUNT"
+              printf -- '- Fingerprint format: `FuturePath-history-scan-v3`\n'
+              printf -- '- Reference fingerprint: `%s`\n' "$REFERENCE_FINGERPRINT"
+              printf -- '- Scan exit status: `%s`\n' "$SCANNER_EXIT"
+              printf -- '- Total finding count: `%s`\n' "$TOTAL_FINDINGS"
+              printf -- '- Acknowledged false-positive count: `0`\n'
+              printf -- '- Unresolved finding count: `%s`\n' "$UNRESOLVED_FINDINGS"
+              printf -- '- Previously reviewed candidate count (still unresolved): `%s`\n' "$REVIEWED_CANDIDATE_COUNT"
+              printf -- '- Withheld finding identity count: `%s`\n' "$WITHHELD_IDENTITIES"
+              printf '\n## Sanitized finding identities (all remain unresolved)\n\n'
+              printf 'At most %s identities are published; all other identities are withheld and remain blocking.\n\n' "$FINDING_IDENTITY_LIMIT"
+              if [[ "$IDENTITY_JSON" != UNAVAILABLE ]]; then
+                if ! jq -r '.identities[] | "- rule=`\(.rule)`; path=`\(.path)`; commit=`\(.commit)`; lines=\(.start)-\(.end); columns=\(if .start_column == null then "unavailable" else "\(.start_column)-\(.end_column)" end); source-tree=\(.source_tree); blob=`\(.blob)`; identity=`\(.identity)`; previously-reviewed-candidate=\(.reviewed_candidate)"' <<<"$IDENTITY_JSON"; then
+                  return 1
+                fi
+              fi
+              printf -- '- Report exists: `%s`\n' "$REPORT_EXISTS"
+              printf -- '- Report validation: `%s`\n' "$REPORT_VALID"
+              printf -- '- Reference stability: `%s`\n' "$REFERENCE_STABILITY"
+              printf -- '- Scan started (UTC): `%s`\n' "$SCAN_STARTED_AT"
+              printf -- '- Scan completed (UTC): `%s`\n' "$SCAN_COMPLETED_AT"
+              printf -- '- Cleanup: `%s`\n' "$CLEANUP_STATUS"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          finalize() {
+            local prior_exit="$?"
+            trap - ERR EXIT
+            set +e
+            set_checkpoint 'CLEANUP'
+            if [[ -n "$workspace" ]]; then
+              case "$workspace" in
+                "${RUNNER_TEMP%/}"/futurepath-history-scan.*) ;;
+                *) CLEANUP_STATUS='FAIL'; RESULT_STATUS='SCANNER_ERROR'; RESULT_EXIT=1 ;;
+              esac
+              if [[ "$CLEANUP_STATUS" != FAIL ]]; then
+                if [[ -L "$workspace" || ! -d "$workspace" ]]; then
+                  CLEANUP_STATUS='FAIL'
+                  RESULT_STATUS='SCANNER_ERROR'
+                  RESULT_EXIT=1
+                elif rm -rf -- "$workspace" && [[ ! -e "$workspace" && ! -L "$workspace" ]]; then
+                  CLEANUP_STATUS='PASS'
+                else
+                  CLEANUP_STATUS='FAIL'
+                  RESULT_STATUS='SCANNER_ERROR'
+                  RESULT_EXIT=1
+                fi
+              fi
+            fi
+            if [[ "$CLEANUP_STATUS" == FAIL ]]; then
+              if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+                set_primary_failure 'CLEANUP_FAILED' 1 'UNAVAILABLE'
+              elif [[ -z "$SECONDARY_FAILURE_CATEGORY" ]]; then
+                SECONDARY_FAILURE_CATEGORY='CLEANUP_FAILED'
+              fi
+            elif [[ -n "$workspace" ]]; then
+              complete_checkpoint
+            else
+              printf 'CHECKPOINT|phase=CLEANUP|status=NOT_REQUIRED\n'
+            fi
+            if [[ "$prior_exit" -ne 0 && "$RESULT_STATUS" == CLEAN ]]; then
+              RESULT_STATUS='SCANNER_ERROR'
+              RESULT_EXIT=1
+            fi
+            set_checkpoint 'SUMMARY_WRITING'
+            if ! write_summary; then
+              RESULT_STATUS='SCANNER_ERROR'
+              RESULT_EXIT=1
+              if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+                set_primary_failure 'SUMMARY_WRITE_FAILED' 1 'UNAVAILABLE'
+              elif [[ -z "$SECONDARY_FAILURE_CATEGORY" ]]; then
+                SECONDARY_FAILURE_CATEGORY='SUMMARY_WRITE_FAILED'
+              fi
+              printf 'DIAGNOSTIC|checkpoint=SUMMARY_WRITING|category=SUMMARY_WRITE_FAILED|exit_status=1|line=UNAVAILABLE\n'
+            else
+              complete_checkpoint
+            fi
+            if [[ -n "$PRIMARY_FAILURE_CATEGORY" ]]; then
+              printf 'DIAGNOSTIC|checkpoint=%s|category=%s|exit_status=%s|line=%s|probe=%s\n' \
+                "$PRIMARY_FAILURE_CHECKPOINT" "$PRIMARY_FAILURE_CATEGORY" "$PRIMARY_FAILURE_EXIT" "$PRIMARY_FAILURE_LINE" \
+                "${LAST_PROBE_LABEL:-NOT_RUN}"
+            fi
+            if [[ -n "$SECONDARY_FAILURE_CATEGORY" ]]; then
+              printf 'DIAGNOSTIC|checkpoint=FINALIZATION|category=%s|primary_category=%s\n' \
+                "$SECONDARY_FAILURE_CATEGORY" "${PRIMARY_FAILURE_CATEGORY:-NONE}"
+            fi
+            printf 'history-secret-scan result=%s exit=%s references=%s cleanup=%s\n' \
+              "$RESULT_STATUS" "$RESULT_EXIT" "$REFERENCE_STABILITY" "$CLEANUP_STATUS"
+            exit "$RESULT_EXIT"
+          }
+          trap finalize EXIT
+
+          set_checkpoint 'ENVIRONMENT_PREFLIGHT'
+          if [[ -z "${RUNNER_TEMP:-}" || -z "${GITHUB_EVENT_NAME:-}" || -z "${GITHUB_EVENT_PATH:-}" ]]; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          complete_checkpoint
+          set_checkpoint 'REMOTE_REFERENCE_DISCOVERY'
+          if ! read_remote_refs; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          START_MAIN_SHA="$MAIN_SHA"
+          START_FEATURE_SHA="$FEATURE_SHA"
+          complete_checkpoint
+
+          set_checkpoint 'EVENT_VALIDATION'
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              if ! pr_fields="$(jq -er '[.pull_request.head.ref, .pull_request.head.repo.full_name, .pull_request.head.sha, .pull_request.base.ref, .pull_request.base.repo.full_name] | if all(.[]; type == "string") then @tsv else error("invalid event fields") end' "$GITHUB_EVENT_PATH" 2>/dev/null)"; then
+                fail INCOMPLETE_COVERAGE 4
+              fi
+              IFS=$'\t' read -r pr_head_ref pr_head_repo pr_head_sha pr_base_ref pr_base_repo <<< "$pr_fields"
+              if [[ "$pr_head_ref" != 'feature/codex-development' || "$pr_head_repo" != 'Ajaluxan0211/Future_Path' || "$pr_base_ref" != 'main' || "$pr_base_repo" != 'Ajaluxan0211/Future_Path' || ! "$pr_head_sha" =~ ^[0-9a-f]{40}$ || "$pr_head_sha" != "$START_FEATURE_SHA" ]]; then
+                REFERENCE_STABILITY='FAIL'
+                fail STALE_REFERENCE 5
+              fi
+              ;;
+            push)
+              if [[ "$GITHUB_REF" == "$MAIN_REF" ]]; then
+                [[ "$GITHUB_SHA" == "$START_MAIN_SHA" ]] || { REFERENCE_STABILITY='FAIL'; fail STALE_REFERENCE 5; }
+              elif [[ "$GITHUB_REF" == "$FEATURE_REF" ]]; then
+                [[ "$GITHUB_SHA" == "$START_FEATURE_SHA" ]] || { REFERENCE_STABILITY='FAIL'; fail STALE_REFERENCE 5; }
+              else
+                fail INCOMPLETE_COVERAGE 4
+              fi
+              ;;
+            workflow_dispatch)
+              case "$GITHUB_REF" in
+                "$MAIN_REF"|"$FEATURE_REF") ;;
+                *) fail INCOMPLETE_COVERAGE 4 ;;
+              esac
+              ;;
+            *) fail INCOMPLETE_COVERAGE 4 ;;
+          esac
+          complete_checkpoint
+
+          set_checkpoint 'PRIVATE_WORKSPACE_CREATION'
+          if ! workspace="$(mktemp -d "${RUNNER_TEMP%/}/futurepath-history-scan.XXXXXX")"; then
+            fail SCANNER_ERROR 1
+          fi
+          case "$workspace" in
+            "${RUNNER_TEMP%/}"/futurepath-history-scan.*) ;;
+            *) fail SCANNER_ERROR 1 ;;
+          esac
+          if [[ -L "$workspace" || ! -d "$workspace" ]] || ! chmod 700 "$workspace"; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+
+          template_dir="$workspace/empty-template"
+          scan_repo="$workspace/repository"
+          bin_dir="$workspace/bin"
+          archive="$workspace/$ARCHIVE_NAME"
+          report_file="$workspace/gitleaks-report.json"
+          inventory_file="$workspace/reachable-commits.txt"
+          set_checkpoint 'REPOSITORY_INITIALIZATION'
+          mkdir -m 700 "$template_dir" "$bin_dir"
+
+          if ! git init --quiet --initial-branch=scan-empty --template="$template_dir" "$scan_repo" >"$workspace/git-init.log" 2>&1; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          complete_checkpoint
+          set_checkpoint 'REPOSITORY_FETCH'
+          if ! git -C "$scan_repo" fetch --no-tags --no-recurse-submodules "$REMOTE_URL" \
+            "+$MAIN_REF:$MAIN_REF" "+$FEATURE_REF:$FEATURE_REF" >"$workspace/git-fetch.log" 2>&1; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          complete_checkpoint
+
+          set_checkpoint 'REACHABILITY_COMPLETENESS'
+          if ! FETCHED_MAIN_SHA="$(git -C "$scan_repo" rev-parse --verify "${MAIN_REF}^{commit}" 2>/dev/null)" || \
+             ! FETCHED_FEATURE_SHA="$(git -C "$scan_repo" rev-parse --verify "${FEATURE_REF}^{commit}" 2>/dev/null)"; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if [[ "$FETCHED_MAIN_SHA" != "$START_MAIN_SHA" || "$FETCHED_FEATURE_SHA" != "$START_FEATURE_SHA" ]]; then
+            REFERENCE_STABILITY='FAIL'
+            fail STALE_REFERENCE 5
+          fi
+          if [[ "$(git -C "$scan_repo" rev-parse --is-shallow-repository 2>/dev/null)" != false ]]; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+
+          expected_refs="$(printf '%s\n%s\n' "$MAIN_REF" "$FEATURE_REF" | sort)"
+          actual_refs="$(git -C "$scan_repo" for-each-ref --format='%(refname)' | sort)"
+          [[ "$expected_refs" == "$actual_refs" ]] || fail INCOMPLETE_COVERAGE 4
+          replace_refs="$(git -C "$scan_repo" for-each-ref --format='%(refname)' refs/replace)"
+          [[ -z "$replace_refs" ]] || fail INCOMPLETE_COVERAGE 4
+          [[ ! -e "$scan_repo/.git/info/grafts" ]] || fail INCOMPLETE_COVERAGE 4
+          [[ ! -e "$scan_repo/.git/objects/info/alternates" ]] || fail INCOMPLETE_COVERAGE 4
+          if ! git -C "$scan_repo" fsck --full --connectivity-only --no-reflogs --no-progress "$MAIN_REF" "$FEATURE_REF" >"$workspace/git-fsck.log" 2>&1; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if ! git -C "$scan_repo" rev-list --objects --missing=print "$MAIN_REF" "$FEATURE_REF" 2>"$workspace/rev-list-missing.log" | awk '/^\?/ { missing = 1 } END { exit missing }' >/dev/null 2>&1; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if ! git -C "$scan_repo" rev-list "$MAIN_REF" "$FEATURE_REF" | sort -u > "$inventory_file"; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if ! awk 'NF && $0 !~ /^[0-9a-f]{40}$/ { invalid = 1 } END { if (NR == 0 || invalid) exit 1 }' "$inventory_file"; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          REACHABLE_COUNT="$(awk 'END { print NR + 0 }' "$inventory_file")"
+          if ! coverage_is_complete "$START_MAIN_SHA" "$START_FEATURE_SHA" false false false false false true; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          complete_checkpoint
+
+          set_checkpoint 'ARCHIVE_DOWNLOAD'
+          SCANNER_STATUS='NOT_VERIFIED'
+          archive_url="https://github.com/gitleaks/gitleaks/releases/download/v${SCANNER_VERSION}/${ARCHIVE_NAME}"
+          if ! curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
+            --output "$archive" "$archive_url" >"$workspace/download.stdout" 2>"$workspace/download.stderr"; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'ARCHIVE_INTEGRITY'
+          if ! ACTUAL_ARCHIVE_SHA256="$(sha256sum "$archive" | awk '{print $1}')" || [[ "$ACTUAL_ARCHIVE_SHA256" != "$ARCHIVE_SHA256" ]]; then
+            fail SCANNER_ERROR 1
+          fi
+          if ! tar -tzf "$archive" >"$workspace/archive-members.txt" 2>"$workspace/archive-check.log" || ! grep -Fxq 'gitleaks' "$workspace/archive-members.txt"; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'SCANNER_EXTRACTION'
+          if ! tar -xzf "$archive" -C "$bin_dir" gitleaks >"$workspace/archive-extract.log" 2>&1; then
+            fail SCANNER_ERROR 1
+          fi
+          gitleaks="$bin_dir/gitleaks"
+          if [[ -L "$gitleaks" || ! -f "$gitleaks" || ! -x "$gitleaks" ]]; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'SCANNER_VERSION_VERIFICATION'
+          if ! version_output="$("$gitleaks" version 2>"$workspace/version.stderr")"; then
+            fail SCANNER_ERROR 1
+          fi
+          case "$version_output" in
+            "$SCANNER_VERSION"|"v$SCANNER_VERSION"|"gitleaks version $SCANNER_VERSION") ;;
+            *) fail SCANNER_ERROR 1 ;;
+          esac
+          SCANNER_STATUS='VERIFIED'
+          complete_checkpoint
+
+          config_source_file="$workspace/gitleaks-v8.30.1-default-source.toml"
+          config_file="$workspace/gitleaks-v8.30.1-effective.toml"
+          empty_ignore_dir="$workspace/empty-ignore"
+          set_checkpoint 'CONFIG_DIRECTORY_CREATION'
+          mkdir -m 700 "$empty_ignore_dir"
+          complete_checkpoint
+          set_checkpoint 'CONFIG_DOWNLOAD'
+          if ! curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
+            --output "$config_source_file" "$CONFIG_SOURCE_URL" >"$workspace/config-download.stdout" 2>"$workspace/config-download.stderr"; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_SOURCE_INTEGRITY'
+          if ! CONFIG_SOURCE_ACTUAL="$(sha256sum "$config_source_file" | awk '{print $1}')" || [[ "$CONFIG_SOURCE_ACTUAL" != "$CONFIG_SOURCE_SHA256" ]]; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_TRANSFORMATION'
+          if ! python3 - "$config_source_file" "$config_file" <<'PY'
+          from pathlib import Path
+          import sys
+
+          source_path = Path(sys.argv[1])
+          output_path = Path(sys.argv[2])
+          source = source_path.read_bytes()
+          old = b"(?i)^true|false|null$"
+          corrected = b"(?i)^(?:true|false|null)$"
+          if source.count(old) != 1 or source.count(corrected) != 0:
+              raise SystemExit(1)
+          allowlist_start = source.find(b"[allowlist]")
+          rules_start = source.find(b"[[rules]]", allowlist_start + len(b"[allowlist]")) if allowlist_start >= 0 else -1
+          if allowlist_start < 0 or rules_start < 0 or source[allowlist_start:rules_start].count(old) != 1:
+              raise SystemExit(1)
+          output = source.replace(old, corrected, 1)
+          if output.count(old) != 0 or output.count(corrected) != 1:
+              raise SystemExit(1)
+          output_path.write_bytes(output)
+          PY
+          then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_EFFECTIVE_INTEGRITY'
+          if ! CONFIG_EFFECTIVE_ACTUAL="$(sha256sum "$config_file" | awk '{print $1}')" || [[ "$CONFIG_EFFECTIVE_ACTUAL" != "$CONFIG_EFFECTIVE_SHA256" ]]; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+
+          control_root="$workspace/synthetic-controls"
+          fixture_root="$control_root/fixtures"
+          set_checkpoint 'SYNTHETIC_FIXTURE_GENERATION'
+          mkdir -m 700 "$control_root" "$fixture_root"
+          if ! python3 - "$fixture_root" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          root = Path(sys.argv[1])
+          def chars(values):
+              return "".join(chr(value) for value in values)
+
+          prefix = chars([65, 75, 73, 65])
+          ordinary_body = chars(list(range(66, 82)))
+          false_value = chars([50, 66, 51, 67, 52, 68, 53, 69]) + chars([102, 97, 108, 115, 101]) + chars([54, 71, 55, 72, 56, 73, 57, 74])
+          true_value = chars([116, 114, 117, 101]) + chars([50, 66, 51, 67, 52, 68, 53, 69, 54, 71, 55, 72, 56, 73, 57, 74])
+          null_value = chars([50, 66, 51, 67, 52, 68, 53, 69, 54, 71, 55, 72, 56, 73, 57, 74]) + chars([110, 117, 108, 108])
+          exact_values = [chars([116, 114, 117, 101]), chars([102, 97, 108, 115, 101]), chars([110, 117, 108, 108])]
+          corrected = re.compile(r"(?i)^(?:true|false|null)$")
+          if not all(corrected.fullmatch(value) for value in exact_values):
+              raise SystemExit(1)
+          if any(corrected.fullmatch(value) for value in (true_value, false_value, null_value)):
+              raise SystemExit(1)
+
+          fixtures = {
+              "false-substring": f'api_key = "{false_value}"\n',
+              "true-prefix": f'api_key = "{true_value}"\n',
+              "null-suffix": f'api_key = "{null_value}"\n',
+              "ordinary-positive": f'aws_access_key_id = "{prefix}{ordinary_body}"\n',
+              "negative": "Public catalog fixture for scanner control.\n",
+              "literal-values": "api_key = \"true\"\napi_key = \"false\"\napi_key = \"null\"\n",
+          }
+          for name, content in fixtures.items():
+              (root / f"{name}.txt").write_bytes(content.encode("ascii"))
+          PY
+          then
+            SYNTHETIC_CONTROL_STATUS='FAIL'
+            fail SYNTHETIC_CONTROL_FAILED 1
+          fi
+          LITERAL_REGEX_STATUS='PASS'
+          complete_checkpoint
+
+          set_checkpoint 'SYNTHETIC_REPOSITORY_CREATION'
+          create_probe_repo() {
+            local name="$1" repository="$control_root/repo-$1"
+            mkdir -m 700 "$repository" || return 1
+            if ! git init --quiet --initial-branch=probe --template="$template_dir" "$repository" >"$control_root/${name}.git-init.stdout" 2>"$control_root/${name}.git-init.stderr"; then
+              return 1
+            fi
+            git -C "$repository" config user.name 'FuturePath synthetic scanner control' || return 1
+            git -C "$repository" config user.email 'ci-scanner-control@example.invalid' || return 1
+            cp -- "$fixture_root/${name}.txt" "$repository/control.txt" || return 1
+            git -C "$repository" add -- control.txt || return 1
+            git -C "$repository" commit --quiet -m 'synthetic scanner control' >"$control_root/${name}.commit.stdout" 2>"$control_root/${name}.commit.stderr" || return 1
+          }
+
+          for control_name in false-substring true-prefix null-suffix ordinary-positive negative literal-values; do
+            if ! create_probe_repo "$control_name"; then
+              SYNTHETIC_CONTROL_STATUS='FAIL'
+              fail SYNTHETIC_CONTROL_FAILED 1
+            fi
+          done
+          complete_checkpoint
+
+          if ! run_synthetic_probe false-original "$config_source_file" "$control_root/repo-false-substring" 0 0 '' || \
+             ! run_synthetic_probe false-corrected "$config_file" "$control_root/repo-false-substring" 3 1 generic-api-key || \
+             ! run_synthetic_probe true-original "$config_source_file" "$control_root/repo-true-prefix" 0 0 '' || \
+             ! run_synthetic_probe true-corrected "$config_file" "$control_root/repo-true-prefix" 3 1 generic-api-key || \
+             ! run_synthetic_probe null-original "$config_source_file" "$control_root/repo-null-suffix" 0 0 '' || \
+             ! run_synthetic_probe null-corrected "$config_file" "$control_root/repo-null-suffix" 3 1 generic-api-key || \
+             ! run_synthetic_probe ordinary-original "$config_source_file" "$control_root/repo-ordinary-positive" 3 1 aws-access-token || \
+             ! run_synthetic_probe ordinary-corrected "$config_file" "$control_root/repo-ordinary-positive" 3 1 aws-access-token || \
+             ! run_synthetic_probe negative-corrected "$config_file" "$control_root/repo-negative" 0 0 '' || \
+             ! run_synthetic_probe literal-original "$config_source_file" "$control_root/repo-literal-values" 0 0 '' || \
+             ! run_synthetic_probe literal-corrected "$config_file" "$control_root/repo-literal-values" 0 0 ''; then
+            SYNTHETIC_CONTROL_STATUS='FAIL'
+            fail SYNTHETIC_CONTROL_FAILED 1
+          fi
+          SYNTHETIC_CONTROL_STATUS='PASS'
+
+          set_checkpoint 'REFERENCE_FINGERPRINT'
+          if ! REFERENCE_FINGERPRINT="$(reference_fingerprint 'Ajaluxan0211/Future_Path' "$MAIN_REF" "$START_MAIN_SHA" "$FEATURE_REF" "$START_FEATURE_SHA" "$REVISION_ARGS" "$SCANNER_VERSION" "$ARCHIVE_SHA256" "$CONFIG_SOURCE_COMMIT" "$CONFIG_SOURCE_ACTUAL" "$CONFIG_EFFECTIVE_ACTUAL" "$CONFIG_CORRECTION_ID" "$CONFIG_ID" "$inventory_file" "$SYNTHETIC_CONTROL_ID" "$FINDING_IDENTITY_POLICY")"; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          [[ "$REFERENCE_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]] || fail INCOMPLETE_COVERAGE 4
+          complete_checkpoint
+
+          set_checkpoint 'HISTORY_SCANNER_EXECUTION'
+          SCAN_STARTED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          set +e
+          "$gitleaks" git \
+            --log-opts="$REVISION_ARGS" \
+            --config="$config_file" \
+            --gitleaks-ignore-path="$empty_ignore_dir" \
+            --ignore-gitleaks-allow \
+            --redact=100 \
+            --exit-code=3 \
+            --report-format=json \
+            --report-path="$report_file" \
+            --timeout=600 \
+            --no-banner \
+            "$scan_repo" >"$workspace/scanner.stdout" 2>"$workspace/scanner.stderr"
+          SCANNER_EXIT="$?"
+          set -e
+          SCAN_COMPLETED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          complete_checkpoint
+
+          set_checkpoint 'REPORT_VALIDATION'
+          REPORT_EXISTS='false'
+          if [[ -e "$report_file" || -L "$report_file" ]]; then
+            REPORT_EXISTS='true'
+            if [[ -L "$report_file" || ! -f "$report_file" ]] || ! chmod 600 "$report_file"; then
+              fail SCANNER_ERROR 1
+            fi
+          fi
+          REPORT_VALID='invalid'
+          if [[ -f "$report_file" && ! -L "$report_file" ]] && jq -e '
+            if type != "array" then false
+            else all(.[];
+              type == "object"
+              and (.RuleID | type == "string" and length > 0)
+              and (.Fingerprint | type == "string" and length > 0)
+              and (.Secret | type == "string" and . == "REDACTED")
+            ) end
+          ' "$report_file" >/dev/null 2>"$workspace/report-validation.stderr"; then
+            TOTAL_FINDINGS="$(jq -r 'length' "$report_file")"
+            UNRESOLVED_FINDINGS="$TOTAL_FINDINGS"
+            REPORT_VALID='valid'
+            complete_checkpoint
+            set_checkpoint 'FINDING_IDENTITY_PROJECTION'
+            identity_json_file="$workspace/finding-identities.json"
+            if ! python3 - "$report_file" "$scan_repo" "$inventory_file" "$FINDING_IDENTITY_LIMIT" >"$identity_json_file" 2>"$workspace/finding-identities.stderr" <<'PY'
+          # CI_FINDING_IDENTITY_PARSER_BEGIN
+          import hashlib
+          import json
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          POLICY = "FuturePath-finding-identity-v1"
+          MAX_REPORT_BYTES = 16 * 1024 * 1024
+          MAX_INVENTORY_BYTES = 64 * 1024 * 1024
+          MAX_PROCESSED_FINDINGS = 1000
+          REVIEWED_RULE = "generic-api-key"
+          REVIEWED_PATH = "backend/scripts/stage9-agency-verification.mjs"
+          REVIEWED_COMMIT = "ce297768f4ec97b2daf2ca40ff9ddc14e709536e"
+          REVIEWED_LINE = 758
+          REVIEWED_BLOB = "e63c4d26bf029bca063210c6e9561ae9dd013c24"
+          RULE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+          SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+          PATH_RE = re.compile(r"^[A-Za-z0-9._/-]+(?: [A-Za-z0-9._/-]+)*$")
+
+          def reviewed_candidate(rule, path, commit, start, end, blob):
+              return (rule == REVIEWED_RULE and path == REVIEWED_PATH and commit == REVIEWED_COMMIT
+                      and start == REVIEWED_LINE and end == REVIEWED_LINE and blob == REVIEWED_BLOB)
+
+          def git(repo, *args):
+              try:
+                  return subprocess.run(["git", "-C", str(repo), *args], stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, check=False, timeout=10)
+              except Exception:
+                  return None
+
+          def valid_path(value):
+              if not isinstance(value, str):
+                  return False
+              try:
+                  if len(value.encode("utf-8", "strict")) > 512:
+                      return False
+              except UnicodeError:
+                  return False
+              if not PATH_RE.fullmatch(value) or value.startswith("/") or "//" in value:
+                  return False
+              parts = value.split("/")
+              if any(part in ("", ".", "..") for part in parts):
+                  return False
+              if any(part.lower() in {".env", "credentials", "credential", "secret", "secrets",
+                                      "uploads", "upload", "backup", "backups", "private"}
+                     or part.lower().startswith(".env.") for part in parts):
+                  return False
+              return True
+
+          def blob_at(repo, treeish, path):
+              result = git(repo, "rev-parse", "--verify", "--quiet", f"{treeish}:{path}")
+              if result is None or result.returncode != 0:
+                  return None
+              try:
+                  blob = result.stdout.decode("ascii").strip()
+              except UnicodeDecodeError:
+                  return None
+              if not SHA_RE.fullmatch(blob):
+                  return None
+              kind = git(repo, "cat-file", "-t", blob)
+              if kind is None or kind.returncode != 0 or kind.stdout.strip() != b"blob":
+                  return None
+              return blob
+
+          def blob_contains_range(repo, blob, start, end):
+              size = git(repo, "cat-file", "-s", blob)
+              if size is None or size.returncode != 0:
+                  return False
+              try:
+                  byte_count = int(size.stdout.decode("ascii").strip())
+              except (ValueError, UnicodeDecodeError):
+                  return False
+              if byte_count < 0 or byte_count > 4 * 1024 * 1024:
+                  return False
+              content = git(repo, "cat-file", "blob", blob)
+              if content is None or content.returncode != 0:
+                  return False
+              lines = content.stdout.splitlines()
+              return 1 <= start <= end <= len(lines)
+
+          def resolve_source_blob(repo, commit, path, start, end):
+              current = blob_at(repo, commit, path)
+              if current is not None:
+                  return (current, "commit") if blob_contains_range(repo, current, start, end) else None
+              parents_result = git(repo, "rev-list", "--parents", "-n", "1", commit)
+              if parents_result is None or parents_result.returncode != 0:
+                  return None
+              try:
+                  fields = parents_result.stdout.decode("ascii").strip().split()
+              except UnicodeDecodeError:
+                  return None
+              if not fields or fields[0] != commit or len(fields) < 2:
+                  return None
+              parent_blobs = [blob_at(repo, parent, path) for parent in fields[1:]]
+              if any(blob is None for blob in parent_blobs) or len(set(parent_blobs)) != 1:
+                  return None
+              blob = parent_blobs[0]
+              return (blob, "parent") if blob_contains_range(repo, blob, start, end) else None
+
+          def integer_field(item, name, minimum=1, maximum=10000000):
+              value = item.get(name)
+              if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+                  return None
+              return value
+
+          def make_identity(repo, reachable, item):
+              if not isinstance(item, dict) or item.get("Secret") != "REDACTED":
+                  return None
+              rule = item.get("RuleID")
+              path = item.get("File")
+              commit = item.get("Commit")
+              start = integer_field(item, "StartLine")
+              end = integer_field(item, "EndLine")
+              if not isinstance(rule, str) or not RULE_RE.fullmatch(rule):
+                  return None
+              if not valid_path(path) or not isinstance(commit, str) or not SHA_RE.fullmatch(commit):
+                  return None
+              if commit not in reachable or start is None or end is None or end < start or end - start > 1000:
+                  return None
+              start_column = item.get("StartColumn")
+              end_column = item.get("EndColumn")
+              if start_column is None and end_column is None:
+                  columns = None
+              elif (isinstance(start_column, bool) or not isinstance(start_column, int)
+                    or isinstance(end_column, bool) or not isinstance(end_column, int)
+                    or start_column < 1 or end_column < start_column or end_column > 1000000):
+                  return None
+              else:
+                  columns = [start_column, end_column]
+              source = resolve_source_blob(repo, commit, path, start, end)
+              if source is None:
+                  return None
+              blob, source_tree = source
+              identity_fields = {
+                  "format": POLICY,
+                  "rule": rule,
+                  "path": path,
+                  "commit": commit,
+                  "start_line": start,
+                  "end_line": end,
+                  "start_column": None if columns is None else columns[0],
+                  "end_column": None if columns is None else columns[1],
+                  "source_tree": source_tree,
+                  "source_blob": blob,
+              }
+              canonical = json.dumps(identity_fields, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
+              digest = hashlib.sha256(POLICY.encode("ascii") + b"\0" + canonical).hexdigest()
+              return {
+                  "rule": rule,
+                  "path": path,
+                  "commit": commit,
+                  "start": start,
+                  "end": end,
+                  "start_column": None if columns is None else columns[0],
+                  "end_column": None if columns is None else columns[1],
+                  "source_tree": source_tree,
+                  "blob": blob,
+                  "identity": digest,
+                  "reviewed_candidate": reviewed_candidate(rule, path, commit, start, end, blob),
+              }
+
+          def self_test_reviewed_candidate():
+              valid = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                         REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_line = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                                REVIEWED_LINE + 1, REVIEWED_LINE + 1, REVIEWED_BLOB)
+              changed_blob = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                                REVIEWED_LINE, REVIEWED_LINE, "0" * 40)
+              if not valid or changed_line or changed_blob:
+                  return 2
+              print("REVIEWED_CANDIDATE_MATCHES_EXACT_IDENTITY; ACKNOWLEDGMENT_NOT_IMPLEMENTED")
+              return 0
+
+          def main():
+              if sys.argv[1:] == ["--self-test-reviewed-candidate"]:
+                  return self_test_reviewed_candidate()
+              if len(sys.argv) != 5:
+                  return 2
+              report_path, repo, inventory_path = sys.argv[1:4]
+              try:
+                  limit = int(sys.argv[4])
+                  report_file = Path(report_path)
+                  inventory_file = Path(inventory_path)
+                  if not 1 <= limit <= 50 or report_file.stat().st_size > MAX_REPORT_BYTES:
+                      return 2
+                  if inventory_file.stat().st_size > MAX_INVENTORY_BYTES:
+                      return 2
+                  raw = report_file.read_bytes()
+                  report = json.loads(raw)
+                  if not isinstance(report, list) or any(not isinstance(item, dict) or item.get("Secret") != "REDACTED"
+                                                         or not isinstance(item.get("RuleID"), str)
+                                                         or not isinstance(item.get("Fingerprint"), str)
+                                                         for item in report):
+                      return 2
+                  reachable_lines = inventory_file.read_text(encoding="ascii").splitlines()
+                  if any(not SHA_RE.fullmatch(value) for value in reachable_lines):
+                      return 2
+                  reachable = set(reachable_lines)
+                  candidates = []
+                  if len(report) <= MAX_PROCESSED_FINDINGS:
+                      for item in report:
+                          identity = make_identity(repo, reachable, item)
+                          if identity is not None:
+                              candidates.append(identity)
+                  groups = {}
+                  for item in candidates:
+                      groups.setdefault(item["identity"], []).append(item)
+                  unique = [items[0] for items in groups.values() if len(items) == 1]
+                  unique.sort(key=lambda item: (item["rule"], item["path"], item["commit"], item["start"],
+                                                item["end"], item["blob"], item["identity"]))
+                  published = unique[:limit]
+                  result = {
+                      "total": len(report),
+                      "identified": len(published),
+                      "withheld": len(report) - len(published),
+                      "reviewed_candidate_count": (None if len(report) > MAX_PROCESSED_FINDINGS else
+                                                    sum(1 for item in candidates if item["reviewed_candidate"])),
+                      "acknowledged": 0,
+                      "unresolved": len(report),
+                      "identities": published,
+                  }
+                  print(json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
+                  return 0
+              except Exception:
+                  return 2
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          # CI_FINDING_IDENTITY_PARSER_END
+          PY
+            then
+              chmod 600 "$identity_json_file" || { IDENTITY_JSON='UNAVAILABLE'; fail SCANNER_ERROR 1; }
+              IDENTITY_JSON="$(cat -- "$identity_json_file")"
+              if ! jq -e --argjson expected "$TOTAL_FINDINGS" '
+                type == "object"
+                and .total == $expected
+                and (.identified | type == "number" and . >= 0 and . <= 20)
+                and (.withheld | type == "number" and . >= 0 and . <= $expected)
+                and (.reviewed_candidate_count == null or (.reviewed_candidate_count | type == "number" and . >= 0 and . <= $expected))
+                and .acknowledged == 0
+                and .unresolved == $expected
+                and (.identified == (.identities | length))
+                and (.identities | type == "array" and length <= 20)
+                and all(.identities[];
+                  type == "object"
+                  and (.rule | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"))
+                  and (.path | type == "string" and length <= 512 and (test("^[A-Za-z0-9._/-]+(?: [A-Za-z0-9._/-]+)*$") or test("^[A-Za-z0-9._/-]+$")))
+                  and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
+                  and (.blob | type == "string" and test("^[0-9a-f]{40}$"))
+                  and (.identity | type == "string" and test("^[0-9a-f]{64}$"))
+                  and (.start | type == "number" and . >= 1)
+                  and (.end | type == "number" and . >= 1)
+                  and (.end >= .start)
+                  and ((.start_column == null and .end_column == null)
+                    or ((.start_column | type == "number" and . >= 1)
+                    and (.end_column | type == "number" and . >= 1)
+                    and (.start_column <= 1000000)
+                    and (.end_column <= 1000000)
+                    and (.end_column >= .start_column)))
+                  and (.source_tree == "commit" or .source_tree == "parent")
+                  and (.reviewed_candidate | type == "boolean")
+                )
+              ' <<<"$IDENTITY_JSON" >/dev/null 2>"$workspace/finding-identities-summary-validation.stderr"; then
+                REPORT_VALID='invalid'
+                IDENTITY_JSON='UNAVAILABLE'
+                WITHHELD_IDENTITIES="$TOTAL_FINDINGS"
+                REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
+                fail SCANNER_ERROR 1
+              fi
+              WITHHELD_IDENTITIES="$(jq -r '.withheld' <<<"$IDENTITY_JSON")"
+              REVIEWED_CANDIDATE_COUNT="$(jq -r '.reviewed_candidate_count // "UNAVAILABLE"' <<<"$IDENTITY_JSON")"
+              REPORT_VALID='valid'
+            else
+              REPORT_VALID='invalid'
+              IDENTITY_JSON='UNAVAILABLE'
+              WITHHELD_IDENTITIES="$TOTAL_FINDINGS"
+              REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
+              fail SCANNER_ERROR 1
+            fi
+            complete_checkpoint
+          else
+            fail SCANNER_ERROR 1
+          fi
+
+          set_checkpoint 'REFERENCE_STABILITY'
+          if ! read_remote_refs; then
+            REFERENCE_STABILITY='FAIL'
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if ! references_are_stable "$START_MAIN_SHA" "$START_FEATURE_SHA" "$MAIN_SHA" "$FEATURE_SHA"; then
+            REFERENCE_STABILITY='FAIL'
+            fail STALE_REFERENCE 5
+          fi
+          REFERENCE_STABILITY='PASS'
+
+          RESULT_STATUS="$(classify_scan_result "$REPORT_VALID" "$SCANNER_EXIT" "$TOTAL_FINDINGS")"
+          case "$RESULT_STATUS" in
+            CLEAN) RESULT_EXIT=0 ;;
+            FINDINGS) RESULT_EXIT=3 ;;
+            *) RESULT_EXIT=1 ;;
+          esac
+          exit "$RESULT_EXIT"

@@ -6,7 +6,6 @@ import fs from "fs";
 import crypto from "crypto";
 import { fileURLToPath } from "node:url";
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
 import { registrationRateLimit } from "../middleware/rateLimit.js";
@@ -29,7 +28,8 @@ import {
   trimmedString,
   validateAgencyProfilePatch,
 } from "../services/agencyProfileValidation.js";
-import { validateAgencyDecisionPayload } from "../services/agencyVerificationValidation.js";
+import { createAgencyAdminDecisionRouter } from "./agencyAdminDecision.routes.js";
+import { createSessionToken } from "../services/sessionTokens.js";
 
 const router = Router();
 
@@ -419,11 +419,7 @@ router.post(
 
       transactionSucceeded = true;
 
-      const token = jwt.sign(
-        { userId: user.id },
-        process.env.JWT_SECRET,
-        { expiresIn: "1d", algorithm: "HS256" }
-      );
+      const token = createSessionToken(user);
 
       res.cookie("token", token, {
         httpOnly: true,
@@ -730,66 +726,6 @@ router.get("/admin/list", requireAuth, requireAdmin, async (req, res) => {
 // Private verification document viewing: administrators only.
 // ---------------------------------------------------------
 router.use("/admin/:id/documents", adminAgencyDocumentRoutes);
-
-// ---------------------------------------------------------
-// PATCH /api/agency/admin/:id/decision
-// Approve or reject an agency application.
-// ---------------------------------------------------------
-router.patch(
-  "/admin/:id/decision",
-  requireAuth,
-  requireAdmin,
-  async (req, res) => {
-    const decision = validateAgencyDecisionPayload(req.body);
-    if (decision.error) {
-      return res.status(400).json({
-        success: false,
-        message: decision.error,
-      });
-    }
-
-    try {
-      const existing = await prisma.agency.findUnique({
-        where: { id: req.params.id },
-        select: { id: true },
-      });
-
-      if (!existing) {
-        return res.status(404).json({
-          success: false,
-          message: "Agency application not found.",
-        });
-      }
-
-      const agency = await prisma.agency.update({
-        where: { id: req.params.id },
-        data: {
-          verificationStatus: decision.status,
-          rejectionReason: decision.rejectionReason,
-          reviewedAt: new Date(),
-          reviewedBy: req.user.id,
-        },
-        select: {
-          id: true,
-          name: true,
-          verificationStatus: true,
-          rejectionReason: true,
-        },
-      });
-
-      return res.json({
-        success: true,
-        message: `Agency ${decision.status.toLowerCase()} successfully.`,
-        agency,
-      });
-    } catch (error) {
-      console.error("Agency decision error:", error);
-      return res.status(500).json({
-        success: false,
-        message: "Could not update agency decision.",
-      });
-    }
-  }
-);
+router.use("/admin", createAgencyAdminDecisionRouter());
 
 export default router;

@@ -239,6 +239,30 @@ directory-creation command fails; this avoids relying on `errexit` inside a
 function invoked from a conditional. The existing Gitleaks advisory and
 provenance residual risks remain accepted for isolated GitHub-hosted CI only.
 
+Run `51945510652` identified the remaining scanner-exit handling defect. Its
+generated Bash line `704` maps to workflow source line `828`, the main Gitleaks
+invocation.
+The command intentionally returns `3` when it finds one or more findings. Under
+the workflow's active `ERR` trap, `set +e` did not prevent that expected
+nonzero status from invoking the trap before `SCANNER_EXIT` was recorded. The
+diagnostic consequently classified the expected findings status as an
+unexpected command failure and retained the last synthetic probe label.
+
+The scanner invocation now captures its status in an explicit `if`/`else`
+conditional: `0` and `3` both continue to mandatory report validation and
+finding reconciliation. The existing result classifier accepts only a valid
+empty report with exit `0` as clean, or a valid positive report with exit `3`
+as findings; every other status/count combination fails closed. Report
+validation and remote-reference stability checks remain required, and the
+`ERR` trap remains active for failures outside this conditional. After all
+synthetic controls pass, their active diagnostic label is cleared so a later
+failure cannot be attributed to the last completed probe. This correction does
+not change scanner arguments, synthetic fixtures, scanning scope, scanner
+configuration, checksums, or finding identity policy. It has not yet been
+verified by a hosted workflow run.
+Focused offline mocked scanner/report cases and YAML plus extracted Bash syntax
+checks pass. The pinned Gitleaks executable was not run locally.
+
 The history report parser publishes only a validated identity projection:
 rule identifier, normalized repository-relative path, full source commit SHA,
 line range, optional validated column range, verified Git blob object ID, and a

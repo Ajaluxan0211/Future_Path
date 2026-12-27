@@ -814,6 +814,7 @@ jobs:
             fail SYNTHETIC_CONTROL_FAILED 1
           fi
           SYNTHETIC_CONTROL_STATUS='PASS'
+          LAST_PROBE_LABEL=''
 
           set_checkpoint 'REFERENCE_FINGERPRINT'
           if ! REFERENCE_FINGERPRINT="$(reference_fingerprint 'Ajaluxan0211/Future_Path' "$MAIN_REF" "$START_MAIN_SHA" "$FEATURE_REF" "$START_FEATURE_SHA" "$REVISION_ARGS" "$SCANNER_VERSION" "$ARCHIVE_SHA256" "$CONFIG_SOURCE_COMMIT" "$CONFIG_SOURCE_ACTUAL" "$CONFIG_EFFECTIVE_ACTUAL" "$CONFIG_CORRECTION_ID" "$CONFIG_ID" "$inventory_file" "$SYNTHETIC_CONTROL_ID" "$FINDING_IDENTITY_POLICY")"; then
@@ -824,8 +825,7 @@ jobs:
 
           set_checkpoint 'HISTORY_SCANNER_EXECUTION'
           SCAN_STARTED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          set +e
-          "$gitleaks" git \
+          if "$gitleaks" git \
             --log-opts="$REVISION_ARGS" \
             --config="$config_file" \
             --gitleaks-ignore-path="$empty_ignore_dir" \
@@ -836,9 +836,11 @@ jobs:
             --report-path="$report_file" \
             --timeout=600 \
             --no-banner \
-            "$scan_repo" >"$workspace/scanner.stdout" 2>"$workspace/scanner.stderr"
-          SCANNER_EXIT="$?"
-          set -e
+            "$scan_repo" >"$workspace/scanner.stdout" 2>"$workspace/scanner.stderr"; then
+            SCANNER_EXIT=0
+          else
+            SCANNER_EXIT="$?"
+          fi
           SCAN_COMPLETED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           complete_checkpoint
 

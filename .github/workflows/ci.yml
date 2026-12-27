@@ -146,7 +146,7 @@ jobs:
           readonly CONFIG_EFFECTIVE_SHA256='9ad910b401b67eba450292914a458152b1d75b26d85e59964ef6992fe7dc9db5'
           readonly CONFIG_CORRECTION_ID='global-boolean-null-whole-value-regex-v1'
           readonly CONFIG_ID='full-official-v8.30.1-config;empty-ignore-directory;ignore-inline-allow;no-baseline;redact=100;report=json;finding-exit=3;timeout=600'
-          readonly SYNTHETIC_CONTROL_ID='allowlist-nonliteral-controls-v1'
+          readonly SYNTHETIC_CONTROL_ID='allowlist-nonliteral-identity-projection-v2'
           readonly FINDING_IDENTITY_POLICY='FuturePath-finding-identity-v1'
           readonly FINDING_IDENTITY_LIMIT='20'
 
@@ -166,6 +166,13 @@ jobs:
           SYNTHETIC_CONTROL_STATUS='NOT_RUN'
           LITERAL_REGEX_STATUS='NOT_RUN'
           IDENTITY_JSON='{"total":0,"identified":0,"withheld":0,"reviewed_candidate_count":0,"identities":[]}'
+          IDENTITY_VALID='not_run'
+          IDENTITY_SYNTHETIC_CONTROL_STATUS='NOT_RUN'
+          IDENTITY_DIAGNOSTIC_PHASE='NOT_RUN'
+          IDENTITY_DIAGNOSTIC_CATEGORY='NONE'
+          IDENTITY_DIAGNOSTIC_EXIT='NOT_RUN'
+          IDENTITY_PARSER_EXIT='NOT_RUN'
+          IDENTITY_VALIDATOR_EXIT='NOT_RUN'
           REPORT_EXISTS='NOT_TESTED'
           REPORT_VALID='NOT_TESTED'
           REFERENCE_STABILITY='NOT_TESTED'
@@ -204,7 +211,7 @@ jobs:
           set_primary_failure() {
             local category="$1" status="$2" line="$3"
             case "$category" in
-              INCOMPLETE_COVERAGE|STALE_REFERENCE|SCANNER_ERROR|SYNTHETIC_CONTROL_FAILED|UNEXPECTED_COMMAND_FAILURE|CLEANUP_FAILED|SUMMARY_WRITE_FAILED) ;;
+              INCOMPLETE_COVERAGE|STALE_REFERENCE|SCANNER_ERROR|SYNTHETIC_CONTROL_FAILED|UNEXPECTED_COMMAND_FAILURE|CLEANUP_FAILED|SUMMARY_WRITE_FAILED|IDENTITY_PARSER_EXECUTION_FAILURE|IDENTITY_PARSER_ARGUMENTS_INVALID|IDENTITY_REPORT_OR_INVENTORY_INVALID|IDENTITY_PARSER_INTERNAL_EXCEPTION|IDENTITY_JSON_VALIDATION_FAILURE|IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE|IDENTITY_OUTPUT_PERMISSION_FAILURE|IDENTITY_SYNTHETIC_CONTROL_FAILED) ;;
               *) category='UNEXPECTED_COMMAND_FAILURE' ;;
             esac
             if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
@@ -220,6 +227,23 @@ jobs:
             RESULT_EXIT="$2"
             set_primary_failure "$1" "$2" "${BASH_LINENO[0]:-UNAVAILABLE}"
             exit "$RESULT_EXIT"
+          }
+
+          identity_failure() {
+            local category="$1" status="$2" phase="$3"
+            case "$category" in
+              IDENTITY_PARSER_EXECUTION_FAILURE|IDENTITY_PARSER_ARGUMENTS_INVALID|IDENTITY_REPORT_OR_INVENTORY_INVALID|IDENTITY_PARSER_INTERNAL_EXCEPTION|IDENTITY_JSON_VALIDATION_FAILURE|IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE|IDENTITY_OUTPUT_PERMISSION_FAILURE|IDENTITY_SYNTHETIC_CONTROL_FAILED) ;;
+              *) category='IDENTITY_PARSER_INTERNAL_EXCEPTION' ;;
+            esac
+            case "$phase" in EMPTY_REPORT|POSITIVE_REPORT|ACTUAL_REPORT|SETUP) ;; *) phase='NOT_RUN' ;; esac
+            if [[ "$phase" == ACTUAL_REPORT ]]; then IDENTITY_VALID='invalid'; else IDENTITY_VALID='not_run'; fi
+            IDENTITY_DIAGNOSTIC_PHASE="$phase"
+            IDENTITY_DIAGNOSTIC_CATEGORY="$category"
+            if [[ "$status" =~ ^[0-9]+$ ]]; then IDENTITY_DIAGNOSTIC_EXIT="$status"; else IDENTITY_DIAGNOSTIC_EXIT='UNAVAILABLE'; fi
+            set_primary_failure "$category" "$status" "${BASH_LINENO[0]:-UNAVAILABLE}"
+            RESULT_STATUS='SCANNER_ERROR'
+            RESULT_EXIT=1
+            exit 1
           }
 
           record_unexpected_failure() {
@@ -452,6 +476,10 @@ jobs:
               printf -- '- Unresolved finding count: `%s`\n' "$UNRESOLVED_FINDINGS"
               printf -- '- Previously reviewed candidate count (still unresolved): `%s`\n' "$REVIEWED_CANDIDATE_COUNT"
               printf -- '- Withheld finding identity count: `%s`\n' "$WITHHELD_IDENTITIES"
+              printf -- '- Identity projection validation: `%s`\n' "$IDENTITY_VALID"
+              printf -- '- Synthetic identity projection control: `%s`\n' "$IDENTITY_SYNTHETIC_CONTROL_STATUS"
+              printf -- '- Identity parser exit status: `%s`\n' "$IDENTITY_PARSER_EXIT"
+              printf -- '- Identity validator exit status: `%s`\n' "$IDENTITY_VALIDATOR_EXIT"
               printf '\n## Sanitized finding identities (all remain unresolved)\n\n'
               printf 'At most %s identities are published; all other identities are withheld and remain blocking.\n\n' "$FINDING_IDENTITY_LIMIT"
               if [[ "$IDENTITY_JSON" != UNAVAILABLE ]]; then
@@ -521,9 +549,9 @@ jobs:
               complete_checkpoint
             fi
             if [[ -n "$PRIMARY_FAILURE_CATEGORY" ]]; then
-              printf 'DIAGNOSTIC|checkpoint=%s|category=%s|exit_status=%s|line=%s|probe=%s\n' \
+              printf 'DIAGNOSTIC|checkpoint=%s|category=%s|exit_status=%s|line=%s|probe=%s|identity_phase=%s|identity_category=%s|identity_exit=%s\n' \
                 "$PRIMARY_FAILURE_CHECKPOINT" "$PRIMARY_FAILURE_CATEGORY" "$PRIMARY_FAILURE_EXIT" "$PRIMARY_FAILURE_LINE" \
-                "${LAST_PROBE_LABEL:-NOT_RUN}"
+                "${LAST_PROBE_LABEL:-NOT_RUN}" "$IDENTITY_DIAGNOSTIC_PHASE" "$IDENTITY_DIAGNOSTIC_CATEGORY" "$IDENTITY_DIAGNOSTIC_EXIT"
             fi
             if [[ -n "$SECONDARY_FAILURE_CATEGORY" ]]; then
               printf 'DIAGNOSTIC|checkpoint=FINALIZATION|category=%s|primary_category=%s\n' \
@@ -867,8 +895,10 @@ jobs:
             REPORT_VALID='valid'
             complete_checkpoint
             set_checkpoint 'FINDING_IDENTITY_PROJECTION'
+            identity_parser_file="$workspace/finding-identity-parser.py"
+            identity_validator_file="$workspace/finding-identity-validator.jq"
             identity_json_file="$workspace/finding-identities.json"
-            if ! python3 - "$report_file" "$scan_repo" "$inventory_file" "$FINDING_IDENTITY_LIMIT" >"$identity_json_file" 2>"$workspace/finding-identities.stderr" <<'PY'
+            if cat > "$identity_parser_file" 2>"$workspace/identity-parser-source.stderr" <<'PY'
           # CI_FINDING_IDENTITY_PARSER_BEGIN
           import hashlib
           import json
@@ -1035,11 +1065,19 @@ jobs:
           def self_test_reviewed_candidate():
               valid = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
                                          REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_rule = reviewed_candidate("different-rule", REVIEWED_PATH, REVIEWED_COMMIT,
+                                                 REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_path = reviewed_candidate(REVIEWED_RULE, "different/path", REVIEWED_COMMIT,
+                                                 REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_commit = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, "0" * 40,
+                                                   REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
               changed_line = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
                                                 REVIEWED_LINE + 1, REVIEWED_LINE + 1, REVIEWED_BLOB)
+              changed_end = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                                REVIEWED_LINE, REVIEWED_LINE + 1, REVIEWED_BLOB)
               changed_blob = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
                                                 REVIEWED_LINE, REVIEWED_LINE, "0" * 40)
-              if not valid or changed_line or changed_blob:
+              if not valid or changed_rule or changed_path or changed_commit or changed_line or changed_end or changed_blob:
                   return 2
               print("REVIEWED_CANDIDATE_MATCHES_EXACT_IDENTITY; ACKNOWLEDGMENT_NOT_IMPLEMENTED")
               return 0
@@ -1052,22 +1090,29 @@ jobs:
               report_path, repo, inventory_path = sys.argv[1:4]
               try:
                   limit = int(sys.argv[4])
+              except (TypeError, ValueError):
+                  return 2
+              if not 1 <= limit <= 50:
+                  return 2
+              try:
                   report_file = Path(report_path)
                   inventory_file = Path(inventory_path)
-                  if not 1 <= limit <= 50 or report_file.stat().st_size > MAX_REPORT_BYTES:
-                      return 2
+                  if report_file.is_symlink() or not report_file.is_file() or report_file.stat().st_size > MAX_REPORT_BYTES:
+                      return 3
+                  if inventory_file.is_symlink() or not inventory_file.is_file():
+                      return 3
                   if inventory_file.stat().st_size > MAX_INVENTORY_BYTES:
-                      return 2
+                      return 3
                   raw = report_file.read_bytes()
                   report = json.loads(raw)
                   if not isinstance(report, list) or any(not isinstance(item, dict) or item.get("Secret") != "REDACTED"
                                                          or not isinstance(item.get("RuleID"), str)
                                                          or not isinstance(item.get("Fingerprint"), str)
                                                          for item in report):
-                      return 2
+                      return 3
                   reachable_lines = inventory_file.read_text(encoding="ascii").splitlines()
                   if any(not SHA_RE.fullmatch(value) for value in reachable_lines):
-                      return 2
+                      return 3
                   reachable = set(reachable_lines)
                   candidates = []
                   if len(report) <= MAX_PROCESSED_FINDINGS:
@@ -1094,62 +1139,185 @@ jobs:
                   }
                   print(json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
                   return 0
+              except (OSError, UnicodeError, json.JSONDecodeError):
+                  return 3
               except Exception:
-                  return 2
+                  return 4
 
           if __name__ == "__main__":
               sys.exit(main())
           # CI_FINDING_IDENTITY_PARSER_END
           PY
             then
-              chmod 600 "$identity_json_file" || { IDENTITY_JSON='UNAVAILABLE'; fail SCANNER_ERROR 1; }
-              IDENTITY_JSON="$(cat -- "$identity_json_file")"
-              if ! jq -e --argjson expected "$TOTAL_FINDINGS" '
-                type == "object"
-                and .total == $expected
-                and (.identified | type == "number" and . >= 0 and . <= 20)
-                and (.withheld | type == "number" and . >= 0 and . <= $expected)
-                and (.reviewed_candidate_count == null or (.reviewed_candidate_count | type == "number" and . >= 0 and . <= $expected))
-                and .acknowledged == 0
-                and .unresolved == $expected
-                and (.identified == (.identities | length))
-                and (.identities | type == "array" and length <= 20)
-                and all(.identities[];
-                  type == "object"
-                  and (.rule | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"))
-                  and (.path | type == "string" and length <= 512 and (test("^[A-Za-z0-9._/-]+(?: [A-Za-z0-9._/-]+)*$") or test("^[A-Za-z0-9._/-]+$")))
-                  and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
-                  and (.blob | type == "string" and test("^[0-9a-f]{40}$"))
-                  and (.identity | type == "string" and test("^[0-9a-f]{64}$"))
-                  and (.start | type == "number" and . >= 1)
-                  and (.end | type == "number" and . >= 1)
-                  and (.end >= .start)
-                  and ((.start_column == null and .end_column == null)
-                    or ((.start_column | type == "number" and . >= 1)
-                    and (.end_column | type == "number" and . >= 1)
-                    and (.start_column <= 1000000)
-                    and (.end_column <= 1000000)
-                    and (.end_column >= .start_column)))
-                  and (.source_tree == "commit" or .source_tree == "parent")
-                  and (.reviewed_candidate | type == "boolean")
-                )
-              ' <<<"$IDENTITY_JSON" >/dev/null 2>"$workspace/finding-identities-summary-validation.stderr"; then
-                REPORT_VALID='invalid'
-                IDENTITY_JSON='UNAVAILABLE'
-                WITHHELD_IDENTITIES="$TOTAL_FINDINGS"
-                REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
-                fail SCANNER_ERROR 1
-              fi
-              WITHHELD_IDENTITIES="$(jq -r '.withheld' <<<"$IDENTITY_JSON")"
-              REVIEWED_CANDIDATE_COUNT="$(jq -r '.reviewed_candidate_count // "UNAVAILABLE"' <<<"$IDENTITY_JSON")"
-              REPORT_VALID='valid'
+              :
             else
-              REPORT_VALID='invalid'
-              IDENTITY_JSON='UNAVAILABLE'
-              WITHHELD_IDENTITIES="$TOTAL_FINDINGS"
-              REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
-              fail SCANNER_ERROR 1
+              identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$?" SETUP
             fi
+            if chmod 600 "$identity_parser_file" 2>"$workspace/identity-parser-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" SETUP; fi
+            if cat > "$identity_validator_file" 2>"$workspace/identity-validator-source.stderr" <<'JQ'
+          type == "object"
+          and (.total | type == "number" and floor == . and . == $expected)
+          and (.identified | type == "number" and floor == . and . >= $required and . <= 20)
+          and (.withheld | type == "number" and floor == . and . >= 0 and . <= $expected)
+          and has("reviewed_candidate_count")
+          and (.reviewed_candidate_count == null or (.reviewed_candidate_count | type == "number" and floor == . and . >= 0 and . <= $expected))
+          and .acknowledged == 0
+          and .unresolved == $expected
+          and (.identified == (.identities | length))
+          and (.identified + .withheld == .total)
+          and (.identities | type == "array" and length <= 20)
+          and all(.identities[];
+            type == "object"
+            and (.rule | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"))
+            and (.path | type == "string" and length <= 512 and (test("^[A-Za-z0-9._/-]+(?: [A-Za-z0-9._/-]+)*$") or test("^[A-Za-z0-9._/-]+$")))
+            and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
+            and (.blob | type == "string" and test("^[0-9a-f]{40}$"))
+            and (.identity | type == "string" and test("^[0-9a-f]{64}$"))
+            and (.start | type == "number" and floor == . and . >= 1)
+            and (.end | type == "number" and floor == . and . >= 1)
+            and (.end >= .start)
+            and ((.start_column == null and .end_column == null)
+              or ((.start_column | type == "number" and floor == . and . >= 1)
+              and (.end_column | type == "number" and floor == . and . >= 1)
+              and (.start_column <= 1000000)
+              and (.end_column <= 1000000)
+              and (.end_column >= .start_column)))
+            and (.source_tree == "commit" or .source_tree == "parent")
+            and (.reviewed_candidate | type == "boolean")
+          )
+          JQ
+            then
+              :
+            else
+              identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$?" SETUP
+            fi
+            if chmod 600 "$identity_validator_file" 2>"$workspace/identity-validator-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" SETUP; fi
+            run_identity_parser() {
+              local report_path="$1" repo_path="$2" inventory_path="$3" limit="$4" output_path="$5" stderr_path="$6"
+              if python3 "$identity_parser_file" "$report_path" "$repo_path" "$inventory_path" "$limit" >"$output_path" 2>"$stderr_path"; then
+                return 0
+              else
+                return "$?"
+              fi
+            }
+            validate_identity_projection() {
+              local expected="$1" required="$2" projection_path="$3" stderr_path="$4"
+              if [[ -L "$projection_path" || ! -f "$projection_path" ]]; then return 70; fi
+              if jq -e --argjson expected "$expected" --argjson required "$required" -f "$identity_validator_file" "$projection_path" >/dev/null 2>"$stderr_path"; then
+                return 0
+              else
+                return "$?"
+              fi
+            }
+            run_identity_phase() {
+              local phase="$1" report_path="$2" repo_path="$3" inventory_path="$4" expected="$5" required="$6" output_path="$7" parser_stderr="$8" validator_stderr="$9" status category
+              IDENTITY_DIAGNOSTIC_PHASE="$phase"
+              if chmod 600 "$report_path" "$inventory_path" 2>/dev/null; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" "$phase"; fi
+              if run_identity_parser "$report_path" "$repo_path" "$inventory_path" "$FINDING_IDENTITY_LIMIT" "$output_path" "$parser_stderr"; then
+                IDENTITY_PARSER_EXIT=0
+              else
+                status="$?"
+                IDENTITY_PARSER_EXIT="$status"
+                case "$status" in
+                  2) category='IDENTITY_PARSER_ARGUMENTS_INVALID' ;;
+                  3) category='IDENTITY_REPORT_OR_INVENTORY_INVALID' ;;
+                  4) category='IDENTITY_PARSER_INTERNAL_EXCEPTION' ;;
+                  *) category='IDENTITY_PARSER_EXECUTION_FAILURE' ;;
+                esac
+                identity_failure "$category" "$status" "$phase"
+              fi
+              if chmod 600 "$output_path"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" "$phase"; fi
+              if validate_identity_projection "$expected" "$required" "$output_path" "$validator_stderr"; then
+                IDENTITY_VALIDATOR_EXIT=0
+                if [[ "$phase" == ACTUAL_REPORT ]]; then IDENTITY_VALID='valid'; fi
+              else
+                status="$?"
+                IDENTITY_VALIDATOR_EXIT="$status"
+                case "$status" in
+                  70) category='IDENTITY_OUTPUT_PERMISSION_FAILURE' ;;
+                  2|3|126|127) category='IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE' ;;
+                  *) category='IDENTITY_JSON_VALIDATION_FAILURE' ;;
+                esac
+                identity_failure "$category" "$status" "$phase"
+              fi
+            }
+            identity_control_repo="$control_root/repo-negative"
+            identity_control_inventory="$workspace/identity-control-inventory.txt"
+            identity_control_empty_report="$workspace/identity-control-empty-report.json"
+            identity_control_positive_report="$workspace/identity-control-positive-report.json"
+            identity_control_empty_output="$workspace/identity-control-empty-output.json"
+            identity_control_positive_output="$workspace/identity-control-positive-output.json"
+            identity_control_invalid_output="$workspace/identity-control-invalid-output.json"
+            IDENTITY_SYNTHETIC_CONTROL_STATUS='FAIL'
+            if synthetic_identity_commit="$(git -C "$identity_control_repo" rev-parse --verify HEAD 2>"$workspace/identity-control-git.stderr")" && [[ "$synthetic_identity_commit" =~ ^[0-9a-f]{40}$ ]]; then :; else identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED 1 SETUP; fi
+            if synthetic_identity_blob="$(git -C "$identity_control_repo" rev-parse --verify "HEAD:control.txt" 2>>"$workspace/identity-control-git.stderr")" && [[ "$synthetic_identity_blob" =~ ^[0-9a-f]{40}$ ]]; then :; else identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED 1 SETUP; fi
+            printf '%s\n' "$synthetic_identity_commit" > "$identity_control_inventory"
+            printf '[]\n' > "$identity_control_empty_report"
+            printf '[{"RuleID":"synthetic-identity-control","Fingerprint":"synthetic-identity-control","Secret":"REDACTED","File":"control.txt","Commit":"%s","StartLine":1,"EndLine":1,"StartColumn":1,"EndColumn":7}]\n' "$synthetic_identity_commit" > "$identity_control_positive_report"
+            if chmod 600 "$identity_control_inventory" "$identity_control_empty_report" "$identity_control_positive_report" 2>"$workspace/identity-control-input-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" SETUP; fi
+            if python3 "$identity_parser_file" --self-test-reviewed-candidate >"$workspace/reviewed-candidate-self-test.stdout" 2>"$workspace/reviewed-candidate-self-test.stderr"; then :; else status="$?"; case "$status" in 126|127) identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$status" SETUP ;; *) identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED "$status" SETUP ;; esac; fi
+            if grep -qx 'REVIEWED_CANDIDATE_MATCHES_EXACT_IDENTITY; ACKNOWLEDGMENT_NOT_IMPLEMENTED' "$workspace/reviewed-candidate-self-test.stdout"; then :; else identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED 1 SETUP; fi
+            run_identity_phase EMPTY_REPORT "$identity_control_empty_report" "$identity_control_repo" "$identity_control_inventory" 0 0 "$identity_control_empty_output" "$workspace/identity-control-empty-parser.stderr" "$workspace/identity-control-empty-validator.stderr"
+            run_identity_phase POSITIVE_REPORT "$identity_control_positive_report" "$identity_control_repo" "$identity_control_inventory" 1 1 "$identity_control_positive_output" "$workspace/identity-control-positive-parser.stderr" "$workspace/identity-control-positive-validator.stderr"
+            if jq -e --arg commit "$synthetic_identity_commit" --arg blob "$synthetic_identity_blob" ' .total == 1 and .identified == 1 and .withheld == 0 and (.identities | length == 1) and .identities[0].rule == "synthetic-identity-control" and .identities[0].path == "control.txt" and .identities[0].commit == $commit and .identities[0].blob == $blob and .identities[0].source_tree == "commit" and .identities[0].start_column == 1 and .identities[0].end_column == 7 ' "$identity_control_positive_output" >/dev/null 2>"$workspace/identity-control-positive-assertion.stderr"; then
+              :
+            else
+              status="$?"
+              case "$status" in 2|3|126|127) identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$status" POSITIVE_REPORT ;; *) identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED "$status" POSITIVE_REPORT ;; esac
+            fi
+            if python3 - "$identity_control_positive_output" "$identity_control_invalid_output" >"$workspace/identity-control-invalid-output.stdout" 2>"$workspace/identity-control-invalid-output.stderr" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          source = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          source["withheld"] = 1
+          Path(sys.argv[2]).write_text(json.dumps(source, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+          PY
+            then
+              :
+            else
+              status="$?"
+              case "$status" in 126|127) identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$status" POSITIVE_REPORT ;; *) identity_failure IDENTITY_PARSER_INTERNAL_EXCEPTION "$status" POSITIVE_REPORT ;; esac
+            fi
+            if chmod 600 "$identity_control_invalid_output" 2>"$workspace/identity-control-invalid-output-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" POSITIVE_REPORT; fi
+            if validate_identity_projection 1 1 "$identity_control_invalid_output" "$workspace/identity-control-invalid-validator.stderr"; then
+              identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED 1 POSITIVE_REPORT
+            else
+              status="$?"
+              case "$status" in
+                1) ;;
+                2|3|126|127) identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$status" POSITIVE_REPORT ;;
+                *) identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED "$status" POSITIVE_REPORT ;;
+              esac
+            fi
+            IDENTITY_SYNTHETIC_CONTROL_STATUS='PASS'
+            IDENTITY_DIAGNOSTIC_PHASE='ACTUAL_REPORT'
+            if run_identity_parser "$report_file" "$scan_repo" "$inventory_file" "$FINDING_IDENTITY_LIMIT" "$identity_json_file" "$workspace/finding-identities.stderr"; then
+              IDENTITY_PARSER_EXIT=0
+            else
+              status="$?"
+              IDENTITY_PARSER_EXIT="$status"
+              case "$status" in
+                2) category='IDENTITY_PARSER_ARGUMENTS_INVALID' ;;
+                3) category='IDENTITY_REPORT_OR_INVENTORY_INVALID' ;;
+                4) category='IDENTITY_PARSER_INTERNAL_EXCEPTION' ;;
+                *) category='IDENTITY_PARSER_EXECUTION_FAILURE' ;;
+              esac
+              identity_failure "$category" "$status" ACTUAL_REPORT
+            fi
+            if chmod 600 "$identity_json_file" 2>"$workspace/finding-identities-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" ACTUAL_REPORT; fi
+            if validate_identity_projection "$TOTAL_FINDINGS" 0 "$identity_json_file" "$workspace/finding-identities-summary-validation.stderr"; then
+              IDENTITY_VALIDATOR_EXIT=0
+              IDENTITY_VALID='valid'
+            else
+              status="$?"
+              IDENTITY_VALIDATOR_EXIT="$status"
+              case "$status" in 2|3|126|127) category='IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE' ;; *) category='IDENTITY_JSON_VALIDATION_FAILURE' ;; esac
+              identity_failure "$category" "$status" ACTUAL_REPORT
+            fi
+            if IDENTITY_JSON="$(cat -- "$identity_json_file" 2>"$workspace/finding-identities-read.stderr")"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" ACTUAL_REPORT; fi
+            if WITHHELD_IDENTITIES="$(jq -r '.withheld' <<<"$IDENTITY_JSON" 2>"$workspace/identity-count.stderr")"; then :; else identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$?" ACTUAL_REPORT; fi
+            if REVIEWED_CANDIDATE_COUNT="$(jq -r '.reviewed_candidate_count // "UNAVAILABLE"' <<<"$IDENTITY_JSON" 2>"$workspace/identity-reviewed-count.stderr")"; then :; else identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$?" ACTUAL_REPORT; fi
             complete_checkpoint
           else
             fail SCANNER_ERROR 1

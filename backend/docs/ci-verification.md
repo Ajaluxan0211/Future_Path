@@ -227,9 +227,9 @@ archive download/integrity/extraction, scanner version, configuration
 directory/download/source/transformation/effective integrity, synthetic
 fixture and repository creation, each of the eleven named probes, fingerprint
 generation, the history scan, report validation, finding identity projection,
-reference stability, cleanup, and summary writing. Unexpected shell failures
-use a generic category and include only the numeric status and shell line when
-available.
+reference stability, cleanup, and summary writing. Identity parser and validator
+failures use fixed categories and numeric exit statuses. They do not emit parser
+exceptions, jq diagnostics, report fields, matches, or secret values.
 
 The diagnostic change does not alter the eleven synthetic probes, their
 expected outcomes, the scanner arguments, the built-in rule set, the history
@@ -258,10 +258,10 @@ validation and remote-reference stability checks remain required, and the
 synthetic controls pass, their active diagnostic label is cleared so a later
 failure cannot be attributed to the last completed probe. This correction does
 not change scanner arguments, synthetic fixtures, scanning scope, scanner
-configuration, checksums, or finding identity policy. It has not yet been
-verified by a hosted workflow run.
-Focused offline mocked scanner/report cases and YAML plus extracted Bash syntax
-checks pass. The pinned Gitleaks executable was not run locally.
+configuration, checksums, or finding identity semantics. Hosted run `52079316022`
+reached history scanning with all eleven scanner probes passing and reported the
+expected scanner finding status before failing later during identity projection.
+The pinned Gitleaks executable was not run locally.
 
 The history report parser publishes only a validated identity projection:
 rule identifier, normalized repository-relative path, full source commit SHA,
@@ -281,6 +281,17 @@ source-object work, reports above 1,000 findings are wholly withheld; in that
 case the reviewed-candidate count is reported as unavailable rather than
 misstated as zero.
 
+Identity projection validation is separate from scanner report validation. The
+scanner report must first satisfy its redaction and schema checks. A private
+Python parser then validates report and inventory inputs and emits only the
+bounded identity projection. A shared jq validator checks both the empty and
+positive hosted identity controls and the actual projection, including
+`identified + withheld = total`. Parser argument, input, internal, execution,
+JSON validation, jq execution/compilation, and output permission failures are
+classified separately using fixed labels and numeric statuses. The parser uses
+exit `2` for invalid arguments, `3` for report or inventory validation failure,
+and `4` for an unexpected internal exception.
+
 The previously reviewed candidate is marked only when its rule, path, full
 commit, line range, and source blob all match the reviewed values. This label
 does not acknowledge or suppress it. A separate owner-reviewed reconciliation
@@ -297,13 +308,15 @@ suffix. An ordinary synthetic positive and a negative control are also
 required. The exact-literal regex semantics are checked separately; the job
 does not claim that a built-in detector can meaningfully produce a finding for
 short literal values. All probe reports and scanner output remain private and
-redacted. A probe failure stops the history scan. Hosted execution of these
-controls remains pending; they have not been reported as passing.
+redacted. A probe failure stops the history scan. The eleven scanner probes
+passed in hosted runs `52079316022` and `52079312954`; the new identity
+projection controls remain pending hosted verification.
 
 The summary reports scanner version, archive digest, source and effective
-configuration digests, synthetic-control identity and status, scanned refs and
-SHAs, reachable-commit count, the actual fingerprint, scan result and exit
-code, total/acknowledged/unresolved findings, withheld identities, validated
+configuration digests, synthetic-control identity and status, separate scanner
+report and identity-projection validation states, scanned refs and SHAs,
+reachable-commit count, the actual fingerprint, scan result and exit code,
+total/acknowledged/unresolved findings, withheld identities, validated
 identities within the limit, reference stability, and cleanup. The fingerprint
 format is now `FuturePath-history-scan-v3`; it binds the reference set and
 reachable inventory to the scanner/configuration inputs, runtime-control
@@ -328,6 +341,14 @@ no production secrets. Checkout does not persist its token in the local Git
 configuration. The jobs validate code only; deployment and database migration
 automation are intentionally separate.
 
+Before projecting actual findings, the job runs the same parser and jq validator
+against an empty synthetic report and a positive report backed by a temporary
+synthetic Git commit and blob. It also runs the parser's exact reviewed-candidate
+matcher self-test. The positive control must resolve one identity with no
+withheld finding, while the empty control must reconcile to zero. The synthetic
+control identity is fingerprinted separately from the unchanged finding
+identity policy, and the control runs before actual finding projection.
+
 The history job is itself introduced from the feature branch being checked.
 A successful run from that branch is therefore not independently tamper-proof:
 the branch can change the workflow definition it runs. Review this job's
@@ -340,9 +361,14 @@ rather than interpolating it into shell source
 ([GitHub Actions secure-use guidance](https://docs.github.com/en/actions/reference/security/secure-use)).
 
 The workflow is not a required check until it is reviewed on `main` and
-configured as required. The first hosted run failed in backend CI and found
-unresolved history findings; the synthetic scanner controls described above
-still require a hosted execution after publication. Stage 11.2D must review the
-sanitized identities, resolve every finding, and verify the actual fingerprint
-against the final candidate refs. No clean history scan or passing CI result is
-claimed by this documentation.
+configured as required. The supplied hosted evidence for runs `52079316022` and
+`52079312954` shows backend and frontend CI, the mandatory Linux symlink check,
+the eleven Gitleaks controls, reference fingerprinting, and history scanner
+execution passed before identity projection failed. In the affected revision,
+the parser used `if ! python3`, while its `then` branch handled success and its
+`else` branch failed. Generated Bash line `1027` maps to workflow source line
+`1151`, that `else` failure. A successful Python exit `0` therefore entered the
+failure branch; a harmless Bash reproduction confirmed this negation behavior.
+The current implementation captures the parser status without negation. The
+new identity projection controls and granular diagnostics require hosted
+verification after publication. No clean history scan is claimed here.

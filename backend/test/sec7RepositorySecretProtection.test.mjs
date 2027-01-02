@@ -101,6 +101,26 @@ function findPythonRuntime() {
   return undefined;
 }
 
+function findBashRuntime() {
+  const candidates = process.platform === "win32"
+    ? [
+      path.join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe"),
+      path.join(process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)", "Git", "bin", "bash.exe"),
+      "bash",
+    ]
+    : ["bash"];
+  for (const command of candidates) {
+    const result = spawnSync(command, ["--version"], {
+      encoding: "utf8",
+      stdio: ["ignore", "ignore", "ignore"],
+    });
+    if (result.error === undefined && result.signal === null && result.status === 0) {
+      return { command, prefix: [] };
+    }
+  }
+  return undefined;
+}
+
 function extractFindingIdentityParser(workflow) {
   const startMarker = "          # CI_FINDING_IDENTITY_PARSER_BEGIN";
   const endMarker = "          # CI_FINDING_IDENTITY_PARSER_END";
@@ -111,6 +131,20 @@ function extractFindingIdentityParser(workflow) {
   return workflow
     .slice(start + startMarker.length, end)
     .replace(/^\r?\n/u, "")
+    .split(/\r?\n/u)
+    .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
+    .join("\n");
+}
+
+function extractFinalClassificationControls(workflow) {
+  const startMarker = "          classify_scan_result() {";
+  const endMarker = "          run_synthetic_probe() {";
+  const start = workflow.indexOf(startMarker);
+  const end = workflow.indexOf(endMarker, start + startMarker.length);
+  assert.notEqual(start, -1, "scanner result classification functions must exist");
+  assert.notEqual(end, -1, "scanner probe function must follow the classification controls");
+  return workflow
+    .slice(start, end)
     .split(/\r?\n/u)
     .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
     .join("\n");
@@ -558,7 +592,45 @@ test("history finding identity parser validates Git source objects and publishes
     assert.equal(reviewedCandidateCheck.error, undefined);
     assert.equal(reviewedCandidateCheck.signal, null);
     assert.equal(reviewedCandidateCheck.status, 0);
-    assert.match(reviewedCandidateCheck.stdout, /^REVIEWED_CANDIDATE_MATCHES_EXACT_IDENTITY; ACKNOWLEDGMENT_NOT_IMPLEMENTED\r?\n$/u);
+    assert.match(reviewedCandidateCheck.stdout, /^REVIEWED_CANDIDATE_MATCHES_EXACT_IDENTITY\r?\n$/u);
+
+    const acknowledgmentPolicyVersion = "FuturePath-exact-finding-acknowledgments-v1";
+    const acknowledgmentPolicyDigest = "ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26";
+    const acknowledgmentControlId = "exact-finding-acknowledgments-v1";
+    const acknowledgmentCheck = spawnSync(python.command, [
+      ...python.prefix,
+      "-c",
+      parser,
+      "--self-test-acknowledgments",
+      acknowledgmentPolicyVersion,
+      acknowledgmentPolicyDigest,
+      acknowledgmentControlId,
+    ], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    assert.equal(acknowledgmentCheck.error, undefined, "acknowledgment policy self-test must launch");
+    assert.equal(acknowledgmentCheck.signal, null, "acknowledgment policy self-test must not be signaled");
+    assert.equal(acknowledgmentCheck.status, 0, "acknowledgment policy must validate exact identities and rejection controls");
+    assert.match(acknowledgmentCheck.stdout, /^ACKNOWLEDGMENT_SELF_TEST_PASS\r?\n$/u);
+    const changedPolicyCheck = spawnSync(python.command, [
+      ...python.prefix,
+      "-c",
+      parser,
+      "--self-test-acknowledgments",
+      `${acknowledgmentPolicyVersion}-changed`,
+      acknowledgmentPolicyDigest,
+      acknowledgmentControlId,
+    ], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    assert.equal(changedPolicyCheck.error, undefined);
+    assert.equal(changedPolicyCheck.signal, null);
+    assert.notEqual(changedPolicyCheck.status, 0, "a changed acknowledgment policy version must fail closed");
+    assert.equal(changedPolicyCheck.stdout, "");
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true });
   }
@@ -665,13 +737,128 @@ test("deleted-content identities use a unique parent blob and ambiguous merge pa
   }
 });
 
-test("history workflow gates the real scan on isolated probes and keeps findings unresolved", () => {
+test("only the two exact reconciled historical identities are acknowledged", {
+  skip: findPythonRuntime() ? false : "Python 3 is unavailable for the workflow parser test",
+}, () => {
+  const python = findPythonRuntime();
+  assert.ok(python);
+  const workflow = readFileSync(path.join(repositoryDirectory, ".github", "workflows", "ci.yml"), "utf8");
+  const parser = extractFindingIdentityParser(workflow);
+  const temporaryRoot = mkdtempSync(path.join(os.tmpdir(), "futurepath-ci-acknowledgments-"));
+
+  try {
+    const inventoryPath = path.join(temporaryRoot, "reachable-commits.txt");
+    const reportPath = path.join(temporaryRoot, "synthetic-report.json");
+    const approved = [
+      {
+        RuleID: "generic-api-key",
+        Fingerprint: "synthetic-ack-control-a",
+        Secret: "REDACTED",
+        File: "backend/scripts/stage9-agency-verification.mjs",
+        Commit: "3106a86e71b9fc9456067f82bed1b1d7bd838841",
+        StartLine: 758,
+        EndLine: 758,
+        StartColumn: 12,
+        EndColumn: 46,
+      },
+      {
+        RuleID: "generic-api-key",
+        Fingerprint: "synthetic-ack-control-b",
+        Secret: "REDACTED",
+        File: "backend/scripts/stage9-agency-verification.mjs",
+        Commit: "ce297768f4ec97b2daf2ca40ff9ddc14e709536e",
+        StartLine: 758,
+        EndLine: 758,
+        StartColumn: 12,
+        EndColumn: 46,
+      },
+    ];
+    const approvedCommits = approved.map((finding) => finding.Commit);
+    writeFileSync(inventoryPath, `${approvedCommits.join("\n")}\n`, "ascii");
+
+    const runReport = (findings) => {
+      writeFileSync(reportPath, JSON.stringify(findings), "utf8");
+      return runFindingIdentityParser(python, parser, reportPath, repositoryDirectory, inventoryPath);
+    };
+
+    const exactRun = runReport(approved);
+    assert.equal(exactRun.status, 0, "exact approved synthetic identities must project successfully");
+    const exact = JSON.parse(exactRun.stdout);
+    assert.deepEqual(
+      [exact.total, exact.identified, exact.withheld, exact.acknowledged, exact.unresolved],
+      [2, 2, 0, 2, 0],
+    );
+    assert.deepEqual(
+      exact.identities.map(({ identity }) => identity).sort(),
+      [
+        "4072e03f8dd29fda7565726ac072ab01080715f671313296be9dfacedb5ff286",
+        "88526a43711de3cab5cc44ec90f30db797823c75bd698a072cfdccb29ea3a7bc",
+      ].sort(),
+    );
+    assert.ok(exact.identities.every((identity) => identity.acknowledged === true));
+    assert.ok(exact.identities.every((identity) => identity.disposition === "ACKNOWLEDGED_FALSE_POSITIVE"));
+    assert.ok(exact.identities.every((identity) => identity.review_reference === "Stage 11.2D.14"));
+
+    const mixedRun = runReport([approved[0], { ...approved[0], RuleID: "synthetic-unacknowledged-control" }]);
+    assert.equal(mixedRun.status, 0, "mixed synthetic findings must project without parser failure");
+    const mixed = JSON.parse(mixedRun.stdout);
+    assert.deepEqual([mixed.total, mixed.identified, mixed.withheld, mixed.acknowledged, mixed.unresolved], [2, 2, 0, 1, 1]);
+    assert.equal(mixed.identities.filter(({ acknowledged }) => acknowledged).length, 1);
+    assert.equal(mixed.identities.filter(({ disposition }) => disposition === "UNRESOLVED").length, 1);
+
+    const differentCommit = runSyntheticGit(repositoryDirectory, ["rev-parse", "HEAD"]);
+    writeFileSync(inventoryPath, `${approved[0].Commit}\n${differentCommit}\n`, "ascii");
+    const changedCommitRun = runReport([{ ...approved[0], Commit: differentCommit }]);
+    assert.equal(changedCommitRun.status, 0, "same-rule and same-path synthetic findings must remain inspectable");
+    const changedCommit = JSON.parse(changedCommitRun.stdout);
+    assert.equal(changedCommit.acknowledged, 0, "a different commit must never match the reviewed identity");
+    assert.equal(changedCommit.unresolved, 1, "a different commit remains blocking");
+  } finally {
+    rmSync(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("history result classification requires exact findings, stable references, summary, and cleanup", {
+  skip: findBashRuntime() ? false : "Bash is unavailable for extracted workflow controls",
+}, () => {
+  const bash = findBashRuntime();
+  assert.ok(bash);
+  const workflow = readFileSync(path.join(repositoryDirectory, ".github", "workflows", "ci.yml"), "utf8");
+  const functions = extractFinalClassificationControls(workflow);
+  const result = spawnSync(bash.command, [
+    ...bash.prefix,
+    "-c",
+    `${functions}\nrun_final_classification_controls\ncontrol_status=$?\nprintf 'CLASSIFICATION_CONTROL=%s\\n' "$CLASSIFICATION_SYNTHETIC_CONTROL_STATUS"\nexit "$control_status"`,
+  ], {
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.equal(result.error, undefined, "extracted classification controls must launch");
+  assert.equal(result.signal, null, "extracted classification controls must not be signaled");
+  assert.equal(result.status, 0, "valid empty and fully acknowledged results must pass while failure controls remain blocking");
+  assert.match(result.stdout, /^CLASSIFICATION_CONTROL=PASS\r?\n$/u);
+  assert.equal(result.stderr, "");
+});
+
+test("history workflow gates scanning on exact acknowledgment controls and keeps unresolved findings blocking", () => {
   const workflow = readFileSync(path.join(repositoryDirectory, ".github", "workflows", "ci.yml"), "utf8");
   assert.match(workflow, /^permissions:\r?\n  contents: read$/mu, "workflow permissions must remain read-only");
   assert.match(workflow, /SYNTHETIC_CONTROL_ID='allowlist-nonliteral-identity-projection-v2'/u, "fingerprint must bind the current scanner and identity control policy");
   assert.doesNotMatch(workflow, /SYNTHETIC_CONTROL_ID='allowlist-nonliteral-controls-v1'/u, "the superseded synthetic-control identifier must be rejected");
   assert.match(workflow, /FINDING_IDENTITY_POLICY='FuturePath-finding-identity-v1'/u, "finding identity digest policy must remain unchanged");
-  assert.match(workflow, /FuturePath-history-scan-v3/u, "history fingerprint format must remain present");
+  assert.match(workflow, /FuturePath-history-scan-v4/u, "history fingerprint must bind acknowledgment semantics");
+  assert.match(workflow, /ACKNOWLEDGMENT_POLICY_VERSION='FuturePath-exact-finding-acknowledgments-v1'/u, "exact acknowledgment policy version must be fixed");
+  assert.match(workflow, /ACKNOWLEDGMENT_POLICY_DIGEST='ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26'/u, "exact canonical acknowledgment policy digest must be fixed");
+  assert.match(workflow, /ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v1'/u, "acknowledgment controls must be fingerprinted");
+  assert.match(workflow, /ACKNOWLEDGMENT_EXPECTED_IDENTITIES = frozenset\(\{/u, "only the two reviewed identity digests may be acknowledged");
+  assert.match(workflow, /commit": "3106a86e71b9fc9456067f82bed1b1d7bd838841"/u, "the first reviewed commit must match exactly");
+  assert.match(workflow, /commit": "ce297768f4ec97b2daf2ca40ff9ddc14e709536e"/u, "the second reviewed commit must match exactly");
+  assert.match(workflow, /def match_acknowledgment\(/u, "acknowledgment matching must use the canonical identity");
+  assert.match(workflow, /all\(entry\.get\(key\) == value for key, value in fields\.items\(\)\)/u, "all canonical identity fields must match exactly");
+  assert.match(workflow, /len\(matches\) > 1/u, "ambiguous acknowledgment matches must fail closed");
+  assert.match(workflow, /def validate_acknowledgment_policy\(/u, "acknowledgment entries must be validated before use");
+  assert.match(workflow, /canonical_acknowledgment_policy_digest\(/u, "acknowledgment entries must have a deterministic policy digest");
   assert.match(workflow, /false-original .* 0 0/u, "original false-value probe must remain");
   assert.match(workflow, /false-corrected .* 3 1 generic-api-key/u, "corrected false-value probe must remain");
   assert.match(workflow, /true-corrected .* 3 1 generic-api-key/u, "corrected true-value probe must remain");
@@ -684,21 +871,35 @@ test("history workflow gates the real scan on isolated probes and keeps findings
   assert.match(workflow, /run_identity_phase EMPTY_REPORT/u, "empty report identity control must run");
   assert.match(workflow, /run_identity_phase POSITIVE_REPORT/u, "positive report identity control must run");
   assert.match(workflow, /run_identity_parser "\$report_file" "\$scan_repo"/u, "actual findings must use the shared identity parser");
-  assert.match(workflow, /validate_identity_projection "\$TOTAL_FINDINGS" 0 "\$identity_json_file"/u, "actual findings must use the shared jq validator");
+  assert.match(workflow, /validate_identity_projection "\$TOTAL_FINDINGS" 0 null "\$identity_json_file"/u, "actual findings must use the shared jq validator");
   assert.match(workflow, /reviewed-candidate-self-test/u, "reviewed-candidate matcher must be exercised");
-  assert.match(workflow, /validate_identity_projection 1 1 "\$identity_control_invalid_output"/u, "inconsistent synthetic counts must be rejected");
+  assert.match(workflow, /validate_identity_projection 1 1 0 "\$identity_control_invalid_output"/u, "inconsistent synthetic counts must be rejected");
   assert.match(workflow, /\.identified \+ \.withheld == \.total/u, "identified and withheld counts must reconcile to total findings");
   assert.match(workflow, /REPORT_VALID='valid'/u, "scanner report validity must be tracked separately");
   assert.match(workflow, /IDENTITY_VALID='valid'/u, "identity projection validity must be tracked separately");
-  assert.match(workflow, /"acknowledged": 0/u, "findings must remain unacknowledged");
-  assert.match(workflow, /"unresolved": len\(report\)/u, "all findings must remain unresolved");
-  assert.match(workflow, /reviewed_candidate_count.*None if len\(report\) > MAX_PROCESSED_FINDINGS/u, "oversized findings must withhold the reviewed-candidate count");
+  assert.match(workflow, /"acknowledged": acknowledged/u, "acknowledged findings must be counted from exact matches");
+  assert.match(workflow, /"unresolved": total - acknowledged/u, "all findings not exactly acknowledged must remain unresolved");
+  assert.match(workflow, /duplicate\["acknowledged"\] == 0/u, "duplicate controls must not inflate acknowledgment counts");
+  assert.match(workflow, /duplicate\["unresolved"\] == 2/u, "duplicate identities must remain unresolved");
+  assert.match(workflow, /withheld\["unresolved"\] == 1/u, "withheld identities must remain unresolved");
+  assert.match(workflow, /ACKNOWLEDGED_REPORT/u, "both exact approved identities must pass a hosted positive control");
+  assert.match(workflow, /MIXED_ACKNOWLEDGMENT_REPORT/u, "an unknown identity must remain unresolved in a mixed control");
+  assert.match(workflow, /WITHHELD_ACKNOWLEDGMENT_REPORT/u, "withheld identities must remain unresolved");
+  assert.match(workflow, /DUPLICATE_ACKNOWLEDGMENT_REPORT/u, "duplicate report identities must not count as acknowledged");
+  assert.match(workflow, /FINAL_CLASSIFICATION_CONTROLS/u, "classification and mandatory failure controls must run before projection");
+  assert.match(workflow, /acknowledged \+ unresolved == total/u, "acknowledged and unresolved findings must reconcile to total");
+  assert.match(workflow, /withheld <= unresolved/u, "withheld findings must remain unresolved");
+  assert.match(workflow, /REVIEWED_FALSE_POSITIVES/u, "fully acknowledged findings must have a distinct non-clean result");
+  assert.match(workflow, /success_result_is_permitted REVIEWED_FALSE_POSITIVES 0 PASS PASS/u, "cleanup and summary gates must permit reviewed success only when passing");
+  assert.match(workflow, /reviewed_candidate_count.*None if total > MAX_PROCESSED_FINDINGS/u, "oversized findings must withhold the reviewed-candidate count");
   assert.match(workflow, /reviewed_candidate_count \/\/ "UNAVAILABLE"/u, "unavailable reviewed-candidate count must remain explicit");
   assert.match(workflow, /start_column.*end_column/u, "column metadata validation must remain");
   assert.match(workflow, /columns=\\\(if \.start_column == null/u, "nullable columns must remain safely represented");
   assert.match(workflow, /\$gitleaks" git \\\s+--log-opts="\$REVISION_ARGS"/u, "the history scanner command must retain its revision arguments");
   assert.match(workflow, /CI_FINDING_IDENTITY_PARSER_BEGIN/u, "the embedded parser source marker must remain");
   assert.match(workflow, /CI_FINDING_IDENTITY_PARSER_END/u, "the embedded parser end marker must remain");
+  assert.match(workflow, /acknowledgment-policy-version=%s/u, "acknowledgment policy version must bind into the reference fingerprint");
+  assert.match(workflow, /acknowledgment-policy-digest=%s/u, "acknowledgment policy digest must bind into the reference fingerprint");
   assert.match(workflow, /persist-credentials: false/u, "checkout credentials must not persist");
   assert.match(workflow, /Require Linux document symlink test to execute and pass/u, "Linux symlink verification must remain mandatory");
   assert.doesNotMatch(workflow, /actions\/upload-artifact@/u, "scanner artifacts must not be uploaded");

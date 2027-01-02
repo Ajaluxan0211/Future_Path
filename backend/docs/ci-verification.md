@@ -115,8 +115,8 @@ claim that every historical tree was independently checked out and scanned
 ([Gitleaks v8.30.1 README](https://github.com/gitleaks/gitleaks/blob/v8.30.1/README.md)).
 
 The fingerprint is SHA-256 over a canonical UTF-8 byte stream restricted to
-ASCII fields, with LF line endings and no timestamp. Its format is
-`FuturePath-history-scan-v3`, followed in order by repository identity, the
+ASCII fields, with LF line endings and no timestamp. The current format is
+`FuturePath-history-scan-v4`, followed in order by repository identity, the
 `main` ref and SHA, the feature ref and SHA, the exact revision-argument
 string, scanner version and archive SHA-256, the immutable official
 configuration source commit and source digest, the effective corrected
@@ -203,10 +203,10 @@ mandatory and runs after the backend suite.
 The first history job reported a valid finding result with Gitleaks exit code
 `3`, reference stability `PASS`, and cleanup `PASS`. The finding identity was
 not available in the aggregate result, so no finding was assumed to be the
-previously reviewed negative-login test fixture. That candidate remains
-unacknowledged and blocking until exact identity and source evidence match.
-Acknowledged finding count remains zero. Unknown, additional, malformed,
-ambiguous, or withheld findings remain unresolved and fail the job.
+previously reviewed negative-login test fixture. At that revision no finding
+was acknowledged; unknown, additional, malformed, ambiguous, or withheld
+findings remained unresolved and blocking. The current exact policy below was
+added only after Stage 11.2D.14 reconciled two complete finding identities.
 
 The later hosted runs `51935329774` and `51935335573` reported
 `SCANNER_ERROR`, exit `1`, `references=NOT_TESTED`, and `cleanup=PASS`. Those
@@ -292,11 +292,11 @@ classified separately using fixed labels and numeric statuses. The parser uses
 exit `2` for invalid arguments, `3` for report or inventory validation failure,
 and `4` for an unexpected internal exception.
 
-The previously reviewed candidate is marked only when its rule, path, full
-commit, line range, and source blob all match the reviewed values. This label
-does not acknowledge or suppress it. A separate owner-reviewed reconciliation
-is required; there is no rule-wide, path-wide, commit-wide, or baseline
-suppression.
+The reviewed-candidate marker is a diagnostic label, not an acknowledgment
+decision. Acknowledgment is separately decided by exact canonical identity,
+including rule, path, commit, line and column ranges, source tree, source blob,
+and a recomputed identity digest. No rule-wide, path-wide, commit-wide,
+blob-only, regex, baseline, or Gitleaks-layer suppression is used.
 
 Before the actual history scan, the job now runs mandatory controls in a
 separate private synthetic Git workspace using the verified binary and full
@@ -316,14 +316,17 @@ The summary reports scanner version, archive digest, source and effective
 configuration digests, synthetic-control identity and status, separate scanner
 report and identity-projection validation states, scanned refs and SHAs,
 reachable-commit count, the actual fingerprint, scan result and exit code,
-total/acknowledged/unresolved findings, withheld identities, validated
-identities within the limit, reference stability, and cleanup. The fingerprint
-format is now `FuturePath-history-scan-v3`; it binds the reference set and
-reachable inventory to the scanner/configuration inputs, runtime-control
-identity, and finding-identity policy. A changed input requires a new format
-version. A successful run requires a valid zero-finding report and stable refs;
-findings, malformed reports, failed controls, incomplete coverage, stale refs,
-or cleanup failure remain blocking.
+total/identified/withheld/acknowledged/unresolved findings, dispositions,
+reference stability, and cleanup. Format v4 binds the acknowledgment policy
+version, deterministic policy digest, and acknowledgment-control identifier in
+addition to the earlier inputs. A changed input requires a new format version.
+`CLEAN` is reserved for a valid empty report and scanner exit `0`. A valid
+positive report can produce `REVIEWED_FALSE_POSITIVES` only when every finding
+is identified and exactly acknowledged, the scanner exit is `3`, counts
+reconcile, references are stable, all controls pass, and cleanup and summary
+writing succeed. That result is not relabeled as `CLEAN`. Any unresolved or
+withheld finding remains `FINDINGS`; scanner, report, identity, policy,
+stability, summary, or cleanup failures remain blocking.
 
 The release metadata and Gitleaks CLI behavior were checked against the
 [official v8.30.1 release](https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1),
@@ -372,3 +375,62 @@ failure branch; a harmless Bash reproduction confirmed this negation behavior.
 The current implementation captures the parser status without negation. The
 new identity projection controls and granular diagnostics require hosted
 verification after publication. No clean history scan is claimed here.
+
+## Exact historical acknowledgment policy
+
+Stage 11.2D.14 reconciled two historical findings as confirmed false positives.
+Both source occurrences are fixed components of a deliberately invalid
+password used by a loopback negative-login check; the request expects HTTP 401
+and verifies that authentication did not succeed. This source review does not
+authorize treating other findings as harmless.
+
+The policy version is
+`FuturePath-exact-finding-acknowledgments-v1`, with canonical digest
+`ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26` and
+control identifier `exact-finding-acknowledgments-v1`. Its only entries are:
+
+| Identity | Rule | Repository path | Commit | Lines | Columns | Source blob |
+| --- | --- | --- | --- | --- | --- | --- |
+| `4072e03f8dd29fda7565726ac072ab01080715f671313296be9dfacedb5ff286` | `generic-api-key` | `backend/scripts/stage9-agency-verification.mjs` | `3106a86e71b9fc9456067f82bed1b1d7bd838841` | 758-758 | 12-46 | `e63c4d26bf029bca063210c6e9561ae9dd013c24` |
+| `88526a43711de3cab5cc44ec90f30db797823c75bd698a072cfdccb29ea3a7bc` | `generic-api-key` | `backend/scripts/stage9-agency-verification.mjs` | `ce297768f4ec97b2daf2ca40ff9ddc14e709536e` | 758-758 | 12-46 | `e63c4d26bf029bca063210c6e9561ae9dd013c24` |
+
+Both entries bind source tree `commit`, identity policy
+`FuturePath-finding-identity-v1`, and the Stage 11.2D.14 review reference. The
+parser validates the exact field set, supported identity-policy version,
+field types and bounds, unique canonical identities, both expected identity
+digests, and the digest of the canonical acknowledgment policy before using
+the entries. It recomputes each finding identity and requires equality of all
+canonical fields as well as the digest. Multiple matching entries are an
+error. The reviewed-candidate marker alone never acknowledges a finding.
+The policy digest is SHA-256 over the ASCII policy version, a NUL separator,
+and compact, sorted-key JSON containing that version and the entries sorted by
+identity. The entry identities themselves continue to use the unchanged
+`FuturePath-finding-identity-v1` canonicalization.
+
+The projection must reconcile `identified + withheld = total` and
+`acknowledged + unresolved = total`. Acknowledged findings cannot exceed
+identified findings, and withheld findings count as unresolved. Duplicate
+report identities are withheld instead of increasing acknowledgment counts.
+The hosted controls exercise the exact pair, a mixed known/unknown pair, a
+withheld identity, duplicate identities, malformed policy variants, and final
+classification failures. The policy version, digest, and control identifier
+are included in the v4 reference fingerprint, which contains no finding
+secret values or execution timestamps.
+
+The final policy result distinguishes `CLEAN` from
+`REVIEWED_FALSE_POSITIVES`. Only a valid empty scanner report with scanner exit
+`0` and all mandatory checks passing can be `CLEAN`. A valid positive report
+with scanner exit `3` can be `REVIEWED_FALSE_POSITIVES` only when every finding
+is exactly acknowledged and all report, identity, reference, control,
+summary, and cleanup checks pass. That result may return workflow exit `0`,
+but it remains visibly distinct from a clean scan. Any additional or changed
+finding, invalid count, withheld identity, unstable reference, or failed
+mandatory check remains blocking.
+
+This policy is narrowly scoped to the two identities above. Renew review if
+source provenance, identity rules, policy entries, or rationale changes; any
+new finding requires separate source review and explicit policy authorization.
+The policy and synthetic controls have been added to the workflow and offline
+regression coverage, but hosted verification of this revision is pending. No
+hosted acknowledgment result or cleared historical security gate is claimed
+here.

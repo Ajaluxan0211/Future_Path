@@ -387,7 +387,7 @@ authorize treating other findings as harmless.
 The policy version is
 `FuturePath-exact-finding-acknowledgments-v1`, with canonical digest
 `ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26` and
-control identifier `exact-finding-acknowledgments-v2`. Its only entries are:
+control identifier `exact-finding-acknowledgments-v3`. Its only entries are:
 
 | Identity | Rule | Repository path | Commit | Lines | Columns | Source blob |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -417,11 +417,15 @@ classification failures. The policy version, digest, and control identifier
 are included in the v4 reference fingerprint, which contains no finding
 secret values or execution timestamps.
 
-The Bash policy justification is initialized as a required read-only value.
-Before any jq projection call, the parser's policy self-test checks that the
-Bash value exactly matches the justification included in the validated
-canonical entries. This also verifies the argument bridge under strict shell
-mode; an absent or changed value fails the acknowledgment control.
+The Bash policy version, digest, control identifier, justification, and Stage
+11.2D.14 review reference are initialized as required read-only values. Before
+any jq projection call, Bash validates that all five values are declared and
+nonempty, and the Python policy self-test checks that the Bash values exactly
+match the parser's canonical policy. A shared Bash argument builder supplies
+the acknowledgment policy, justification, and review reference to the jq
+validator. Both synthetic controls and actual finding projection use that
+same validator and builder. Missing required policy values fail with a
+sanitized acknowledgment-policy error before jq runs.
 
 The final policy result distinguishes `CLEAN` from
 `REVIEWED_FALSE_POSITIVES`. Only a valid empty scanner report with scanner exit
@@ -451,11 +455,14 @@ case to verify that unavailable source objects remain withheld. The history
 job fetches its required references separately and retains source-object
 validation.
 
-The Stage 11.2D.16 history job also referenced the acknowledgment justification
-from jq validation without initializing that Bash variable. With strict
-`nounset` enabled, the runtime stopped at `FINDING_IDENTITY_PROJECTION` before
-the jq validation. Bash now initializes the required readonly value and runs
-the policy consistency self-test before the first projection call. The
-cross-language control identifier is `exact-finding-acknowledgments-v2` and is
-bound into fingerprint v4. These corrections have passed focused local tests;
-hosted verification remains pending.
+The Stage 11.2D.16 history job referenced acknowledgment policy data from jq
+without initializing every value in Bash. Stage 11.2D.17 initialized the
+justification, but Stage 11.2D.18 still failed at
+`FINDING_IDENTITY_PROJECTION` because the review reference existed only in the
+embedded Python parser. The earlier policy self-test did not invoke jq and
+therefore did not expose that scope mismatch. Stage 11.2D.19 initializes and
+validates the review reference with the other required Bash values, checks it
+against Python's policy constant, and routes both synthetic and actual jq
+projection through the shared argument builder. The cross-language control
+identifier is `exact-finding-acknowledgments-v3` and remains bound into
+fingerprint v4. Hosted verification of Stage 11.2D.19 remains pending.

@@ -150,8 +150,9 @@ jobs:
           readonly FINDING_IDENTITY_POLICY='FuturePath-finding-identity-v1'
           readonly ACKNOWLEDGMENT_POLICY_VERSION='FuturePath-exact-finding-acknowledgments-v1'
           readonly ACKNOWLEDGMENT_POLICY_DIGEST='ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26'
-          readonly ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v2'
+          readonly ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v3'
           readonly ACKNOWLEDGMENT_JUSTIFICATION='Synthetic invalid password used only for a loopback negative-login check; request expects 401 and verifies authentication did not succeed.'
+          readonly ACKNOWLEDGMENT_REVIEW_REFERENCE='Stage 11.2D.14'
           readonly FINDING_IDENTITY_LIMIT='20'
 
           RESULT_STATUS='SCANNER_ERROR'
@@ -990,7 +991,7 @@ jobs:
           REVIEWED_BLOB = "e63c4d26bf029bca063210c6e9561ae9dd013c24"
           ACKNOWLEDGMENT_POLICY_VERSION = "FuturePath-exact-finding-acknowledgments-v1"
           ACKNOWLEDGMENT_POLICY_DIGEST = "ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26"
-          ACKNOWLEDGMENT_CONTROL_ID = "exact-finding-acknowledgments-v2"
+          ACKNOWLEDGMENT_CONTROL_ID = "exact-finding-acknowledgments-v3"
           ACKNOWLEDGMENT_JUSTIFICATION = (
               "Synthetic invalid password used only for a loopback negative-login check; "
               "request expects 401 and verifies authentication did not succeed."
@@ -1419,12 +1420,14 @@ jobs:
                   return 3
               return 0
 
-          def self_test_acknowledgments(expected_version, expected_digest, expected_control_id, expected_justification):
+          def self_test_acknowledgments(expected_version, expected_digest, expected_control_id,
+                                         expected_justification, expected_review_reference):
               try:
                   if (expected_version != ACKNOWLEDGMENT_POLICY_VERSION
                       or expected_digest != ACKNOWLEDGMENT_POLICY_DIGEST
                       or expected_control_id != ACKNOWLEDGMENT_CONTROL_ID
-                      or expected_justification != ACKNOWLEDGMENT_JUSTIFICATION):
+                      or expected_justification != ACKNOWLEDGMENT_JUSTIFICATION
+                      or expected_review_reference != ACKNOWLEDGMENT_REVIEW_REFERENCE):
                       return 2
                   if not validate_acknowledgment_policy():
                       return 3
@@ -1504,7 +1507,7 @@ jobs:
               arguments = sys.argv[1:]
               if arguments == ["--self-test-reviewed-candidate"]:
                   return self_test_reviewed_candidate()
-              if len(arguments) == 5 and arguments[0] == "--self-test-acknowledgments":
+              if len(arguments) == 6 and arguments[0] == "--self-test-acknowledgments":
                   return self_test_acknowledgments(*arguments[1:])
               if len(arguments) == 3 and arguments[0] == "--write-acknowledgment-control-report":
                   return write_acknowledgment_control_report(arguments[1], arguments[2])
@@ -1629,12 +1632,31 @@ jobs:
                 return "$?"
               fi
             }
+            validate_acknowledgment_runtime_policy() {
+              local variable_name declaration
+              for variable_name in ACKNOWLEDGMENT_POLICY_VERSION ACKNOWLEDGMENT_POLICY_DIGEST ACKNOWLEDGMENT_CONTROL_ID ACKNOWLEDGMENT_JUSTIFICATION ACKNOWLEDGMENT_REVIEW_REFERENCE; do
+                if ! declaration="$(declare -p "$variable_name" 2>/dev/null)"; then return 70; fi
+                if [[ "$declaration" != *'='* || -z "${!variable_name}" ]]; then return 70; fi
+              done
+              return 0
+            }
+            build_identity_projection_policy_args() {
+              local output_name="$1"
+              local -n output_args="$output_name"
+              if ! validate_acknowledgment_runtime_policy; then return 70; fi
+              output_args=(
+                --arg ack_policy "$ACKNOWLEDGMENT_POLICY_VERSION"
+                --arg ack_justification "$ACKNOWLEDGMENT_JUSTIFICATION"
+                --arg ack_review_reference "$ACKNOWLEDGMENT_REVIEW_REFERENCE"
+              )
+            }
             validate_identity_projection() {
               local expected="$1" required="$2" expected_ack="$3" projection_path="$4" stderr_path="$5"
+              local -a policy_args=()
               if [[ -L "$projection_path" || ! -f "$projection_path" ]]; then return 70; fi
+              if build_identity_projection_policy_args policy_args; then :; else return 71; fi
               if jq -e --argjson expected "$expected" --argjson required "$required" --argjson expected_ack "$expected_ack" \
-                --arg ack_policy "$ACKNOWLEDGMENT_POLICY_VERSION" --arg ack_justification "$ACKNOWLEDGMENT_JUSTIFICATION" \
-                --arg ack_review_reference "$ACKNOWLEDGMENT_REVIEW_REFERENCE" -f "$identity_validator_file" "$projection_path" >/dev/null 2>"$stderr_path"; then
+                "${policy_args[@]}" -f "$identity_validator_file" "$projection_path" >/dev/null 2>"$stderr_path"; then
                 return 0
               else
                 return "$?"
@@ -1642,7 +1664,8 @@ jobs:
             }
             set_checkpoint 'ACKNOWLEDGMENT_CONTROLS'
             ACKNOWLEDGMENT_POLICY_STATUS='FAIL'
-            if python3 "$identity_parser_file" --self-test-acknowledgments "$ACKNOWLEDGMENT_POLICY_VERSION" "$ACKNOWLEDGMENT_POLICY_DIGEST" "$ACKNOWLEDGMENT_CONTROL_ID" "$ACKNOWLEDGMENT_JUSTIFICATION" >"$workspace/acknowledgment-policy-self-test.stdout" 2>"$workspace/acknowledgment-policy-self-test.stderr"; then
+            if validate_acknowledgment_runtime_policy; then :; else status="$?"; identity_failure ACKNOWLEDGMENT_POLICY_INVALID "$status" ACKNOWLEDGMENT_CONTROLS; fi
+            if python3 "$identity_parser_file" --self-test-acknowledgments "$ACKNOWLEDGMENT_POLICY_VERSION" "$ACKNOWLEDGMENT_POLICY_DIGEST" "$ACKNOWLEDGMENT_CONTROL_ID" "$ACKNOWLEDGMENT_JUSTIFICATION" "$ACKNOWLEDGMENT_REVIEW_REFERENCE" >"$workspace/acknowledgment-policy-self-test.stdout" 2>"$workspace/acknowledgment-policy-self-test.stderr"; then
               :
             else
               status="$?"
@@ -1684,6 +1707,7 @@ jobs:
                 IDENTITY_VALIDATOR_EXIT="$status"
                 case "$status" in
                   70) category='IDENTITY_OUTPUT_PERMISSION_FAILURE' ;;
+                  71) category='ACKNOWLEDGMENT_POLICY_INVALID' ;;
                   2|3|126|127) category='IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE' ;;
                   *) category='IDENTITY_JSON_VALIDATION_FAILURE' ;;
                 esac
@@ -1796,7 +1820,11 @@ jobs:
             else
               status="$?"
               IDENTITY_VALIDATOR_EXIT="$status"
-              case "$status" in 2|3|126|127) category='IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE' ;; *) category='IDENTITY_JSON_VALIDATION_FAILURE' ;; esac
+              case "$status" in
+                71) category='ACKNOWLEDGMENT_POLICY_INVALID' ;;
+                2|3|126|127) category='IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE' ;;
+                *) category='IDENTITY_JSON_VALIDATION_FAILURE' ;;
+              esac
               identity_failure "$category" "$status" ACTUAL_REPORT
             fi
             if IDENTITY_JSON="$(cat -- "$identity_json_file" 2>"$workspace/finding-identities-read.stderr")"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" ACTUAL_REPORT; fi

@@ -150,6 +150,18 @@ function extractFinalClassificationControls(workflow) {
     .join("\n");
 }
 
+function extractBashFunction(workflow, functionName) {
+  const lines = workflow.split(/\r?\n/u);
+  const start = lines.findIndex((line) => line.trim() === `${functionName}() {`);
+  assert.notEqual(start, -1, `workflow Bash function ${functionName} must exist`);
+  const indentation = lines[start].match(/^\s*/u)?.[0] ?? "";
+  const end = lines.findIndex((line, index) => index > start && line === `${indentation}}`);
+  assert.notEqual(end, -1, `workflow Bash function ${functionName} must close at its definition indentation`);
+  return lines.slice(start, end + 1)
+    .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
+    .join("\n");
+}
+
 function runSyntheticGit(repository, args, options = {}) {
   const result = spawnSync("git", ["-C", repository, ...args], {
     encoding: "utf8",
@@ -596,8 +608,9 @@ test("history finding identity parser validates Git source objects and publishes
 
     const acknowledgmentPolicyVersion = "FuturePath-exact-finding-acknowledgments-v1";
     const acknowledgmentPolicyDigest = "ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26";
-    const acknowledgmentControlId = "exact-finding-acknowledgments-v2";
+    const acknowledgmentControlId = "exact-finding-acknowledgments-v3";
     const acknowledgmentJustification = "Synthetic invalid password used only for a loopback negative-login check; request expects 401 and verifies authentication did not succeed.";
+    const acknowledgmentReviewReference = "Stage 11.2D.14";
     const acknowledgmentCheck = spawnSync(python.command, [
       ...python.prefix,
       "-c",
@@ -607,6 +620,7 @@ test("history finding identity parser validates Git source objects and publishes
       acknowledgmentPolicyDigest,
       acknowledgmentControlId,
       acknowledgmentJustification,
+      acknowledgmentReviewReference,
     ], {
       encoding: "utf8",
       maxBuffer: 1024 * 1024,
@@ -625,6 +639,7 @@ test("history finding identity parser validates Git source objects and publishes
       acknowledgmentPolicyDigest,
       acknowledgmentControlId,
       acknowledgmentJustification,
+      acknowledgmentReviewReference,
     ], {
       encoding: "utf8",
       maxBuffer: 1024 * 1024,
@@ -643,6 +658,7 @@ test("history finding identity parser validates Git source objects and publishes
       acknowledgmentPolicyDigest,
       acknowledgmentControlId,
       `${acknowledgmentJustification} changed`,
+      acknowledgmentReviewReference,
     ], {
       encoding: "utf8",
       maxBuffer: 1024 * 1024,
@@ -652,6 +668,25 @@ test("history finding identity parser validates Git source objects and publishes
     assert.equal(changedJustificationCheck.signal, null);
     assert.notEqual(changedJustificationCheck.status, 0, "a changed shell justification must fail policy validation");
     assert.equal(changedJustificationCheck.stdout, "");
+    const changedReviewReferenceCheck = spawnSync(python.command, [
+      ...python.prefix,
+      "-c",
+      parser,
+      "--self-test-acknowledgments",
+      acknowledgmentPolicyVersion,
+      acknowledgmentPolicyDigest,
+      acknowledgmentControlId,
+      acknowledgmentJustification,
+      `${acknowledgmentReviewReference}-changed`,
+    ], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    assert.equal(changedReviewReferenceCheck.error, undefined);
+    assert.equal(changedReviewReferenceCheck.signal, null);
+    assert.notEqual(changedReviewReferenceCheck.status, 0, "a changed Bash review reference must fail policy validation");
+    assert.equal(changedReviewReferenceCheck.stdout, "");
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true });
   }
@@ -897,7 +932,7 @@ test("history result classification requires exact findings, stable references, 
   assert.equal(result.stderr, "");
 });
 
-test("strict Bash initializes and validates the acknowledgment justification before projection", {
+test("strict Bash initializes and validates acknowledgment policy before projection", {
   skip: findBashRuntime() && findPythonRuntime() ? false : "Bash or Python 3 is unavailable for the cross-language policy control",
 }, () => {
   const bash = findBashRuntime();
@@ -908,13 +943,13 @@ test("strict Bash initializes and validates the acknowledgment justification bef
   const parser = extractFindingIdentityParser(workflow);
   const constants = workflow
     .split(/\r?\n/u)
-    .filter((line) => /^\s+readonly ACKNOWLEDGMENT_(?:POLICY_VERSION|POLICY_DIGEST|CONTROL_ID|JUSTIFICATION)=/u.test(line))
+    .filter((line) => /^\s+readonly ACKNOWLEDGMENT_(?:POLICY_VERSION|POLICY_DIGEST|CONTROL_ID|JUSTIFICATION|REVIEW_REFERENCE)=/u.test(line))
     .map((line) => (line.startsWith("          ") ? line.slice(10) : line));
-  assert.equal(constants.length, 4, "Bash must initialize all policy bridge values once");
+  assert.equal(constants.length, 5, "Bash must initialize all cross-language acknowledgment policy values once");
   const pythonCommand = [python.command, ...python.prefix, "-c", '"$FP_POLICY_PARSER"',
     "--self-test-acknowledgments", '"$ACKNOWLEDGMENT_POLICY_VERSION"',
     '"$ACKNOWLEDGMENT_POLICY_DIGEST"', '"$ACKNOWLEDGMENT_CONTROL_ID"',
-    '"$ACKNOWLEDGMENT_JUSTIFICATION"'].map((argument) => {
+    '"$ACKNOWLEDGMENT_JUSTIFICATION"', '"$ACKNOWLEDGMENT_REVIEW_REFERENCE"'].map((argument) => {
     if (argument.startsWith('"$') && argument.endsWith('"')) return argument;
     return `'${argument.replace(/'/gu, "'\\''")}'`;
   }).join(" ");
@@ -937,6 +972,92 @@ test("strict Bash initializes and validates the acknowledgment justification bef
   assert.equal(result.stderr, "");
 });
 
+test("strict Bash builds shared projection arguments and rejects missing policy values", {
+  skip: findBashRuntime() ? false : "Bash is unavailable for the shared projection argument control",
+}, () => {
+  const bash = findBashRuntime();
+  assert.ok(bash);
+  const workflow = readFileSync(path.join(repositoryDirectory, ".github", "workflows", "ci.yml"), "utf8");
+  const constants = workflow
+    .split(/\r?\n/u)
+    .filter((line) => /^\s+readonly ACKNOWLEDGMENT_(?:POLICY_VERSION|POLICY_DIGEST|CONTROL_ID|JUSTIFICATION|REVIEW_REFERENCE)=/u.test(line))
+    .map((line) => (line.startsWith("          ") ? line.slice(10) : line));
+  assert.equal(constants.length, 5, "the runtime bridge must use the complete Bash policy initialization");
+  const runtimeValidator = extractBashFunction(workflow, "validate_acknowledgment_runtime_policy");
+  const argumentBuilder = extractBashFunction(workflow, "build_identity_projection_policy_args");
+  const projectionValidator = extractBashFunction(workflow, "validate_identity_projection");
+  assert.match(projectionValidator, /build_identity_projection_policy_args policy_args/u,
+    "jq projection must use the shared policy argument builder");
+  assert.ok(workflow.includes("run_identity_phase EMPTY_REPORT"), "synthetic projection must use the shared identity phase");
+  assert.ok(workflow.includes('validate_identity_projection "$TOTAL_FINDINGS" 0 null "$identity_json_file"'),
+    "actual projection must use the shared identity validator");
+  assert.ok(workflow.includes('validate_identity_projection "$expected" "$required" "$expected_ack" "$output_path" "$validator_stderr"'),
+    "synthetic identity phases must use the shared projection validator");
+
+  const validScript = [
+    "set -Eeuo pipefail",
+    ...constants,
+    runtimeValidator,
+    argumentBuilder,
+    "declare -a synthetic_args=()",
+    "build_identity_projection_policy_args synthetic_args",
+    "declare -a actual_args=()",
+    "build_identity_projection_policy_args actual_args",
+    "[[ ${#synthetic_args[@]} -eq 9 ]] || exit 91",
+    "[[ ${synthetic_args[0]} == '--arg' && ${synthetic_args[1]} == 'ack_policy' && ${synthetic_args[2]} == \"$ACKNOWLEDGMENT_POLICY_VERSION\" ]] || exit 92",
+    "[[ ${synthetic_args[3]} == '--arg' && ${synthetic_args[4]} == 'ack_justification' && ${synthetic_args[5]} == \"$ACKNOWLEDGMENT_JUSTIFICATION\" ]] || exit 93",
+    "[[ ${synthetic_args[6]} == '--arg' && ${synthetic_args[7]} == 'ack_review_reference' && ${synthetic_args[8]} == \"$ACKNOWLEDGMENT_REVIEW_REFERENCE\" ]] || exit 94",
+    "[[ \"${synthetic_args[*]}\" == \"${actual_args[*]}\" ]] || exit 95",
+    "printf 'SHARED_SYNTHETIC_AND_ACTUAL_POLICY_ARGUMENTS=PASS\\n'",
+  ].join("\n");
+  const validResult = spawnSync(bash.command, [...bash.prefix, "-c", validScript], {
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.equal(validResult.error, undefined, "shared Bash argument builder must launch");
+  assert.equal(validResult.signal, null, "shared Bash argument builder must not be signaled");
+  assert.equal(validResult.status, 0, "actual workflow policy initialization and builder must succeed under nounset");
+  assert.equal(validResult.stdout, "SHARED_SYNTHETIC_AND_ACTUAL_POLICY_ARGUMENTS=PASS\n");
+  assert.equal(validResult.stderr, "");
+
+  for (const requiredName of [
+    "ACKNOWLEDGMENT_POLICY_VERSION",
+    "ACKNOWLEDGMENT_POLICY_DIGEST",
+    "ACKNOWLEDGMENT_CONTROL_ID",
+    "ACKNOWLEDGMENT_JUSTIFICATION",
+    "ACKNOWLEDGMENT_REVIEW_REFERENCE",
+  ]) {
+    for (const state of ["missing", "empty"]) {
+      const invalidConstants = state === "missing"
+        ? constants.filter((line) => !line.startsWith(`readonly ${requiredName}=`))
+        : constants.map((line) => line.startsWith(`readonly ${requiredName}=`) ? `readonly ${requiredName}=''` : line);
+      assert.equal(invalidConstants.length, state === "missing" ? 4 : 5,
+        `${requiredName} ${state} control must alter only its selected value`);
+      const invalidScript = [
+        "set -Eeuo pipefail",
+        ...invalidConstants,
+        runtimeValidator,
+        argumentBuilder,
+        "declare -a policy_args=()",
+        "if build_identity_projection_policy_args policy_args; then exit 97; else status=$?; fi",
+        "[[ $status -eq 70 ]] || exit 98",
+        "printf 'INVALID_REQUIRED_POLICY_REJECTED=PASS\\n'",
+      ].join("\n");
+      const invalidResult = spawnSync(bash.command, [...bash.prefix, "-c", invalidScript], {
+        encoding: "utf8",
+        maxBuffer: 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      assert.equal(invalidResult.error, undefined, `${requiredName} ${state} fail-closed control must launch`);
+      assert.equal(invalidResult.signal, null, `${requiredName} ${state} fail-closed control must not be signaled`);
+      assert.equal(invalidResult.status, 0, `${requiredName} ${state} must be rejected before jq arguments are constructed`);
+      assert.equal(invalidResult.stdout, "INVALID_REQUIRED_POLICY_REJECTED=PASS\n");
+      assert.equal(invalidResult.stderr, "");
+    }
+  }
+});
+
 test("history workflow gates scanning on exact acknowledgment controls and keeps unresolved findings blocking", () => {
   const workflow = readFileSync(path.join(repositoryDirectory, ".github", "workflows", "ci.yml"), "utf8");
   assert.match(workflow, /^permissions:\r?\n  contents: read$/mu, "workflow permissions must remain read-only");
@@ -946,9 +1067,15 @@ test("history workflow gates scanning on exact acknowledgment controls and keeps
   assert.match(workflow, /FuturePath-history-scan-v4/u, "history fingerprint must bind acknowledgment semantics");
   assert.match(workflow, /ACKNOWLEDGMENT_POLICY_VERSION='FuturePath-exact-finding-acknowledgments-v1'/u, "exact acknowledgment policy version must be fixed");
   assert.match(workflow, /ACKNOWLEDGMENT_POLICY_DIGEST='ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26'/u, "exact canonical acknowledgment policy digest must be fixed");
-  assert.match(workflow, /ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v2'/u, "the corrected cross-language control must be fingerprinted");
+  assert.match(workflow, /ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v3'/u, "the shared argument control must be fingerprinted");
   assert.match(workflow, /readonly ACKNOWLEDGMENT_JUSTIFICATION='Synthetic invalid password used only for a loopback negative-login check; request expects 401 and verifies authentication did not succeed\.'/u, "the Bash justification must be initialized before strict-mode use");
+  assert.match(workflow, /readonly ACKNOWLEDGMENT_REVIEW_REFERENCE='Stage 11\.2D\.14'/u, "the Bash review reference must be initialized before strict-mode use");
   assert.match(workflow, /expected_justification != ACKNOWLEDGMENT_JUSTIFICATION/u, "policy self-test must validate the Bash/Python justification bridge");
+  assert.match(workflow, /expected_review_reference != ACKNOWLEDGMENT_REVIEW_REFERENCE/u, "policy self-test must validate the Bash/Python review-reference bridge");
+  assert.match(workflow, /build_identity_projection_policy_args policy_args/u, "all jq projections must use the shared validated argument builder");
+  assert.match(workflow, /local -n output_args="\$output_name"/u, "the argument builder must populate the caller's array without duplicating jq arguments");
+  assert.equal((workflow.match(/71\) category='ACKNOWLEDGMENT_POLICY_INVALID'/gu) ?? []).length, 2,
+    "synthetic and actual projection failures must report missing policy arguments as an acknowledgment-policy error");
   assert.ok(
     workflow.indexOf('if python3 "$identity_parser_file" --self-test-acknowledgments')
       < workflow.indexOf('run_identity_phase EMPTY_REPORT'),

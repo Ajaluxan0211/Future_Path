@@ -68,18 +68,16 @@ function createFakeDatabase({
   statusBeforeUpdate,
 } = {}) {
   const enquiries = structuredClone(baseEnquiries);
+  const agenciesByUser = new Map([
+    ["agency-user", { id: "agency-a", verificationStatus: agencyStatus }],
+    ["other-agency-user", { id: "agency-b", verificationStatus: "APPROVED" }],
+  ]);
   let requestedUpdateWhere;
   let transactionOptions;
 
   const agency = {
     findUnique: async ({ where }) => {
-      if (where.userId === "agency-user") {
-        return { id: "agency-a", verificationStatus: agencyStatus };
-      }
-      if (where.userId === "other-agency-user") {
-        return { id: "agency-b", verificationStatus: "APPROVED" };
-      }
-      return null;
+      return agenciesByUser.get(where.userId) ?? null;
     },
   };
 
@@ -115,13 +113,14 @@ function createFakeDatabase({
     updateMany: async ({ where, data }) => {
       requestedUpdateWhere = where;
       const record = enquiries.find((candidate) => candidate.id === where.id);
+      const requestingAgency = agenciesByUser.get(where.agency?.is?.userId);
       if (statusBeforeUpdate && record) record.status = statusBeforeUpdate;
       if (
         !record ||
         record.agencyId !== where.agencyId ||
         record.status !== where.status ||
-        agencyStatus !== "APPROVED" ||
-        where.agency?.is?.userId !== "agency-user" ||
+        requestingAgency?.id !== where.agencyId ||
+        requestingAgency.verificationStatus !== "APPROVED" ||
         where.agency?.is?.verificationStatus !== "APPROVED"
       ) {
         return { count: 0 };
@@ -196,11 +195,54 @@ test("unauthenticated and non-agency accounts cannot access the agency inbox", a
 
 test("pending and rejected agencies receive no private enquiry data", async (t) => {
   for (const status of ["PENDING", "REJECTED"]) {
-    const api = await startApi(t, { database: createFakeDatabase({ agencyStatus: status }) });
-    const response = await request(api.baseUrl);
-    assert.equal(response.status, 403);
-    assert.equal(response.body.enquiries, undefined);
+    const database = createFakeDatabase({ agencyStatus: status });
+    const originalStatuses = database.enquiries.map((enquiry) => enquiry.status);
+    const api = await startApi(t, { database });
+    const list = await request(api.baseUrl);
+    const detail = await request(api.baseUrl, "/enquiry-new");
+    const update = await request(api.baseUrl, "/enquiry-new/status", {
+      method: "PATCH",
+      body: { status: "IN_PROGRESS" },
+    });
+
+    for (const response of [list, detail, update]) {
+      assert.equal(response.status, 403);
+      assert.equal(response.body.enquiries, undefined);
+      assert.equal(response.body.enquiry, undefined);
+    }
+    assert.deepEqual(database.enquiries.map((enquiry) => enquiry.status), originalStatuses);
   }
+});
+
+test("two approved agencies cannot list, view, or update each other's enquiries", async (t) => {
+  const database = createFakeDatabase();
+  const agencyA = await startApi(t, {
+    user: { id: "agency-user", role: "AGENCY" },
+    database,
+  });
+  const agencyB = await startApi(t, {
+    user: { id: "other-agency-user", role: "AGENCY" },
+    database,
+  });
+
+  const listA = await request(agencyA.baseUrl);
+  const listB = await request(agencyB.baseUrl);
+  assert.deepEqual(listA.body.enquiries.map(({ id }) => id).sort(), ["enquiry-closed", "enquiry-new"]);
+  assert.deepEqual(listB.body.enquiries.map(({ id }) => id), ["other-agency-enquiry"]);
+
+  assert.equal((await request(agencyA.baseUrl, "/other-agency-enquiry")).status, 404);
+  assert.equal((await request(agencyB.baseUrl, "/enquiry-new")).status, 404);
+
+  assert.equal((await request(agencyA.baseUrl, "/other-agency-enquiry/status", {
+    method: "PATCH",
+    body: { status: "IN_PROGRESS" },
+  })).status, 404);
+  assert.equal((await request(agencyB.baseUrl, "/enquiry-new/status", {
+    method: "PATCH",
+    body: { status: "IN_PROGRESS" },
+  })).status, 404);
+  assert.equal(database.enquiries.find(({ id }) => id === "other-agency-enquiry").status, "NEW");
+  assert.equal(database.enquiries.find(({ id }) => id === "enquiry-new").status, "NEW");
 });
 
 test("approved agency listing is paginated, newest first, and excludes spam and private fields", async (t) => {

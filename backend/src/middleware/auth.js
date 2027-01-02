@@ -2,46 +2,60 @@
 import jwt from "jsonwebtoken";
 import prisma from "../lib/prisma.js";
 
-export async function requireAuth(req, res, next) {
-  try {
-    const authHeader = req.headers.authorization;
-    const bearerToken = authHeader?.startsWith("Bearer ")
-      ? authHeader.slice(7)
-      : null;
+export function createRequireAuth({ db = prisma, secretProvider = () => process.env.JWT_SECRET } = {}) {
+  return async function requireAuthenticatedSession(req, res, next) {
+    try {
+      const authHeader = req.headers.authorization;
+      const bearerToken = authHeader?.startsWith("Bearer ")
+        ? authHeader.slice(7)
+        : null;
 
-    const token = req.cookies?.token || bearerToken;
+      const token = req.cookies?.token || bearerToken;
 
-    if (!token) {
+      if (!token) {
+        return res.status(401).json({
+          success: false,
+          message: "Please log in to continue.",
+        });
+      }
+
+      const decoded = jwt.verify(token, secretProvider(), {
+        algorithms: ["HS256"],
+      });
+      if (
+        typeof decoded?.userId !== "string" ||
+        !Number.isSafeInteger(decoded.sessionVersion) ||
+        decoded.sessionVersion < 0
+      ) {
+        return res.status(401).json({
+          success: false,
+          message: "Invalid or expired login session.",
+        });
+      }
+
+      const user = await db.user.findUnique({
+        where: { id: decoded.userId },
+      });
+
+      if (!user || decoded.sessionVersion !== user.sessionVersion) {
+        return res.status(401).json({
+          success: false,
+          message: "Invalid or expired login session.",
+        });
+      }
+
+      req.user = user;
+      next();
+    } catch {
       return res.status(401).json({
         success: false,
-        message: "Please log in to continue.",
+        message: "Invalid or expired login session.",
       });
     }
-
-    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
-      algorithms: ["HS256"],
-    });
-
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-    });
-
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "User account not found.",
-      });
-    }
-
-    req.user = user;
-    next();
-  } catch {
-    return res.status(401).json({
-      success: false,
-      message: "Invalid or expired login session.",
-    });
-  }
+  };
 }
+
+export const requireAuth = createRequireAuth();
 
 export function requireAdmin(req, res, next) {
   if (!req.user) {

@@ -3,6 +3,18 @@ import API_BASE_URL from '../config/api'
 import { AuthContext } from './context'
 
 let currentUserRequest = null
+const SESSION_CHANNEL_NAME = 'futurepath-auth-session'
+let sessionBroadcastChannel = null
+
+function broadcastSessionInvalidation() {
+  if (typeof BroadcastChannel === 'undefined') return
+  try {
+    sessionBroadcastChannel ||= new BroadcastChannel(SESSION_CHANNEL_NAME)
+    sessionBroadcastChannel.postMessage({ type: 'session-invalidated' })
+  } catch {
+    // Local session invalidation remains authoritative if cross-tab messaging is unavailable.
+  }
+}
 
 function parseResponse(response) {
   return response.json().catch(() => ({}))
@@ -10,9 +22,10 @@ function parseResponse(response) {
 
 function requestCurrentUser() {
   if (!currentUserRequest) {
-    currentUserRequest = fetch(`${API_BASE_URL}/api/auth/me`, {
+    const request = fetch(`${API_BASE_URL}/api/auth/me`, {
       method: 'GET',
       credentials: 'include',
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
     })
       .then(async (response) => {
@@ -24,8 +37,9 @@ function requestCurrentUser() {
         return result.user
       })
       .finally(() => {
-        currentUserRequest = null
+        if (currentUserRequest === request) currentUserRequest = null
       })
+    currentUserRequest = request
   }
 
   return currentUserRequest
@@ -74,9 +88,18 @@ export function AuthProvider({ children }) {
   }, [])
 
   const setAuthenticatedUser = useCallback((user) => {
+    currentUserRequest = null
     sessionRevision.current += 1
     lastCheckedAt.current = Date.now()
     setSession({ status: 'authenticated', user, error: '' })
+  }, [])
+
+  const invalidateSession = useCallback(({ broadcast = true } = {}) => {
+    sessionRevision.current += 1
+    currentUserRequest = null
+    lastCheckedAt.current = Date.now()
+    setSession({ status: 'unauthenticated', user: null, error: '' })
+    if (broadcast) broadcastSessionInvalidation()
   }, [])
 
   const logout = useCallback(async () => {
@@ -85,36 +108,37 @@ export function AuthProvider({ children }) {
       const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
         method: 'POST',
         credentials: 'include',
+        cache: 'no-store',
         headers: { Accept: 'application/json' },
       })
       const result = await parseResponse(response)
       if (!response.ok || result.success !== true) {
-        throw new Error('Unable to log out. Please try again.')
+        throw new Error('Unable to log out on all devices. Please try again.')
       }
 
       if (revision === sessionRevision.current) {
-        lastCheckedAt.current = Date.now()
-        setSession({ status: 'unauthenticated', user: null, error: '' })
+        invalidateSession()
       }
-      return { success: true }
+      return { success: true, allSessionsInvalidated: result.allSessionsInvalidated === true }
     } catch {
       if (revision === sessionRevision.current) {
         setSession((current) => ({
           ...current,
           status: current.user ? 'authenticated' : 'error',
-          error: 'Unable to log out. Please try again.',
+          error: 'Unable to log out on all devices. Please try again.',
         }))
       }
-      return { success: false, error: 'Unable to log out. Please try again.' }
+      return { success: false, error: 'Unable to log out on all devices. Please try again.' }
     }
-  }, [])
+  }, [invalidateSession])
 
   useEffect(() => {
     let active = true
+    const revision = sessionRevision.current
     requestCurrentUser()
       .then((user) => {
         lastCheckedAt.current = Date.now()
-        if (active) {
+        if (active && revision === sessionRevision.current) {
           setSession({
             status: user ? 'authenticated' : 'unauthenticated',
             user,
@@ -124,7 +148,7 @@ export function AuthProvider({ children }) {
       })
       .catch(() => {
         lastCheckedAt.current = Date.now()
-        if (active) {
+        if (active && revision === sessionRevision.current) {
           setSession({
             status: 'error',
             user: null,
@@ -139,11 +163,20 @@ export function AuthProvider({ children }) {
       }
     }
     window.addEventListener('focus', verifyAfterReturn)
+    const channel = typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel(SESSION_CHANNEL_NAME)
+      : null
+    const onSessionMessage = (event) => {
+      if (event.data?.type === 'session-invalidated') invalidateSession({ broadcast: false })
+    }
+    channel?.addEventListener('message', onSessionMessage)
     return () => {
       active = false
       window.removeEventListener('focus', verifyAfterReturn)
+      channel?.removeEventListener('message', onSessionMessage)
+      channel?.close()
     }
-  }, [refreshSession])
+  }, [invalidateSession, refreshSession])
 
   return (
     <AuthContext.Provider
@@ -151,6 +184,7 @@ export function AuthProvider({ children }) {
         ...session,
         refreshSession,
         setAuthenticatedUser,
+        invalidateSession,
         logout,
       }}
     >

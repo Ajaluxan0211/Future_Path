@@ -11,6 +11,7 @@ const AgencyVerification = lazy(() => import('../pages/Admin/AgencyVerification'
 const Agencies = lazy(() => import('../pages/Admin/Agencies'))
 const AgencyEnquiries = lazy(() => import('../pages/Admin/AgencyEnquiries'))
 const Users = lazy(() => import('../pages/Admin/Users'))
+const AuditLogs = lazy(() => import('../pages/Admin/AuditLogs'))
 const ScamReports = lazy(() => import('../pages/Admin/ScamReports'))
 const Countries = lazy(() => import('../pages/Admin/Countries'))
 const CountryComparison = lazy(() => import('../pages/Admin/CountryComparison'))
@@ -19,11 +20,6 @@ const Courses = lazy(() => import('../pages/Admin/Courses'))
 const Universities = lazy(() => import('../pages/Admin/Universities'))
 const Scholarships = lazy(() => import('../pages/Admin/Scholarships'))
 const SuccessStories = lazy(() => import('../pages/Admin/SuccessStories'))
-const AnalyticsReports = lazy(() => import('../pages/Admin/AnalyticsReports'))
-const Notifications = lazy(() => import('../pages/Admin/Notifications'))
-const AdminUsersRoles = lazy(() => import('../pages/Admin/AdminUsersRoles'))
-const AuditLogs = lazy(() => import('../pages/Admin/AuditLogs'))
-const Settings = lazy(() => import('../pages/Admin/Settings'))
 const NotFound = lazy(() => import('../pages/NotFound'))
 
 function RequireAdmin({ children }) {
@@ -39,7 +35,7 @@ function RequireAdmin({ children }) {
   }
 
   if (status === 'unauthenticated') {
-    return <Navigate to="/login" replace state={{ from: location }} />
+    return <Navigate to="/admin/login" replace state={{ from: location }} />
   }
 
   if (status === 'authenticated' && user?.role !== 'ADMIN') {
@@ -91,6 +87,7 @@ export default function AdminRoutes() {
 
         {/* User management */}
         <Route path="users" element={<Users />} />
+        <Route path="audit-logs" element={<AuditLogs />} />
 
         {/* Scam reports */}
         <Route path="scam-reports" element={<ScamReports />} />
@@ -109,13 +106,7 @@ export default function AdminRoutes() {
         <Route path="scholarships" element={<Scholarships />} />
         <Route path="stories" element={<SuccessStories />} />
 
-        {/* Reports and settings */}
-        <Route path="analytics" element={<AnalyticsReports />} />
-        <Route path="notifications" element={<Notifications />} />
-        <Route path="admin-users" element={<AdminUsersRoles />} />
-        <Route path="audit-logs" element={<AuditLogs />} />
-        <Route path="settings" element={<Settings />} />
-
+        {/* Retired demo routes fall through to the authenticated admin 404. */}
         <Route path="*" element={<NotFound />} />
 
       </Route>

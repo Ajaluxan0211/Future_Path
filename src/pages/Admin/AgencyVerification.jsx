@@ -1,4 +1,4 @@
-
+﻿
 import { useCallback, useEffect, useState } from "react";
 import API_BASE_URL from "../../config/api";
 import {
@@ -52,6 +52,7 @@ export default function AgencyVerification() {
       const response = await fetch(`${API}/admin/list`, {
         method: "GET",
         credentials: "include",
+        cache: "no-store",
       });
 
       const result = await response.json();
@@ -86,6 +87,7 @@ export default function AgencyVerification() {
     fetch(`${API}/admin/list`, {
       method: "GET",
       credentials: "include",
+      cache: "no-store",
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -158,6 +160,7 @@ export default function AgencyVerification() {
         {
           method: "PATCH",
           credentials: "include",
+          cache: "no-store",
           headers: {
             "Content-Type": "application/json",
           },
@@ -350,11 +353,11 @@ export default function AgencyVerification() {
                     </h2>
 
                     <p className="mt-1 text-sm text-slate-600">
-                      Owner: {agency.ownerName || agency.user?.name || "—"}
+                      Owner: {agency.ownerName || agency.user?.name || "â€”"}
                     </p>
 
                     <p className="mt-1 text-sm text-slate-600">
-                      Email: {agency.user?.email || "—"}
+                      Email: {agency.user?.email || "â€”"}
                     </p>
 
                     <p className="mt-1 text-sm text-slate-500">

@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useMemo, useState } from 'react'
 import {
   MessageSquare,
@@ -22,6 +22,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
+import useDialogFocus from '../../hooks/useDialogFocus'
 
 const API_URL = `${API_BASE_URL}/api/stories`
 
@@ -111,12 +112,15 @@ export default function SuccessStories() {
   const [actionLoading, setActionLoading] = useState(false)
   const [menuId, setMenuId] = useState(null)
   const [viewStory, setViewStory] = useState(null)
+  const closeViewStory = () => setViewStory(null)
+  const storyDialogRef = useDialogFocus(Boolean(viewStory), closeViewStory)
 
   async function fetchStories() {
     try {
       const response = await fetch(`${API_URL}/admin/all`, {
         method: 'GET',
         credentials: 'include',
+        cache: 'no-store',
       })
 
       const data = await response.json()
@@ -142,6 +146,7 @@ export default function SuccessStories() {
     fetch(`${API_URL}/admin/all`, {
       method: 'GET',
       credentials: 'include',
+      cache: 'no-store',
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -270,6 +275,7 @@ export default function SuccessStories() {
           'Content-Type': 'application/json',
         },
         credentials: 'include',
+        cache: 'no-store',
         body: JSON.stringify(updates),
       })
 
@@ -304,6 +310,7 @@ export default function SuccessStories() {
       const response = await fetch(`${API_URL}/admin/${story.id}`, {
         method: 'DELETE',
         credentials: 'include',
+        cache: 'no-store',
       })
 
       const data = await response.json()
@@ -349,6 +356,7 @@ export default function SuccessStories() {
               'Content-Type': 'application/json',
             },
             credentials: 'include',
+            cache: 'no-store',
             body: JSON.stringify({ status: 'APPROVED' }),
           }),
         ),
@@ -671,7 +679,7 @@ export default function SuccessStories() {
 
                           {story.featured && (
                             <span className="rounded-full bg-blue-100 px-2 py-1 text-[10px] font-semibold text-blue-900">
-                              ★ Featured
+                              â˜… Featured
                             </span>
                           )}
                         </div>
@@ -681,7 +689,7 @@ export default function SuccessStories() {
                             <CalendarCheck size={12} />
                             {story.journeyType}
                           </span>
-                          <span>•</span>
+                          <span>â€¢</span>
                           <span className="inline-flex items-center gap-1">
                             <Globe size={12} />
                             {story.destination}
@@ -704,7 +712,7 @@ export default function SuccessStories() {
                   </div>
 
                   <p className="text-sm leading-6 text-slate-700 lg:ml-[68px]">
-                    “{story.content}”
+                    â€œ{story.content}â€
                   </p>
 
                   {story.adminNote && (
@@ -857,7 +865,7 @@ export default function SuccessStories() {
             {filteredStories.length === 0
               ? 0
               : (currentPage - 1) * pageSize + 1}
-            –{Math.min(currentPage * pageSize, filteredStories.length)} of{' '}
+            â€“{Math.min(currentPage * pageSize, filteredStories.length)} of{' '}
             {filteredStories.length} stories
           </p>
 
@@ -903,21 +911,21 @@ export default function SuccessStories() {
         {/* View story modal */}
         {viewStory && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-            <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl">
+            <div ref={storyDialogRef} role="dialog" aria-modal="true" aria-labelledby="admin-story-dialog-title" tabIndex={-1} className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-bold">
+                  <h2 id="admin-story-dialog-title" className="text-xl font-bold">
                     {viewStory.authorName}'s Story
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    {viewStory.destination} · {viewStory.journeyType}
+                    {viewStory.destination} Â· {viewStory.journeyType}
                   </p>
                 </div>
 
                 <button
-                  onClick={() => setViewStory(null)}
+                  onClick={closeViewStory}
                   aria-label="Close story"
-                  className="rounded-lg p-2 hover:bg-slate-100"
+                  className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
                 >
                   <X size={18} />
                 </button>
@@ -934,8 +942,8 @@ export default function SuccessStories() {
               </div>
 
               <button
-                onClick={() => setViewStory(null)}
-                className="mt-5 rounded-lg bg-[#004b32] px-5 py-2.5 text-sm font-semibold text-white"
+                onClick={closeViewStory}
+                className="mt-5 min-h-11 rounded-lg bg-[#004b32] px-5 py-2.5 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
               >
                 Close
               </button>

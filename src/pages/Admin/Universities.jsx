@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import {
   CalendarDays,
   ChevronLeft,
@@ -14,10 +14,11 @@ import {
   X,
 } from 'lucide-react'
 import API_URL from '../../config/api'
+import useDialogFocus from '../../hooks/useDialogFocus'
 
 const pageSize = 12
 const inputClass =
-  'mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 text-sm outline-none focus:border-emerald-500'
+  'mt-2 w-full rounded-xl border border-slate-200 bg-[#EEF3FF] px-4 py-3 text-sm outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1'
 
 function safeMessage(status) {
   if (status === 401) return 'Your session has expired. Sign in again and retry.'
@@ -32,6 +33,7 @@ async function apiRequest(path, options = {}) {
   const response = await fetch(API_URL + path, {
     ...options,
     credentials: 'include',
+    cache: 'no-store',
     headers: {
       ...(options.body ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
@@ -129,10 +131,10 @@ function toForm(university = null) {
 }
 
 function formatTuition(university) {
-  if (university.tuitionMin == null && university.tuitionMax == null) return '—'
-  const minimum = university.tuitionMin == null ? '—' : Number(university.tuitionMin).toLocaleString()
-  const maximum = university.tuitionMax == null ? '—' : Number(university.tuitionMax).toLocaleString()
-  const range = minimum === maximum ? minimum : minimum + '–' + maximum
+  if (university.tuitionMin == null && university.tuitionMax == null) return 'â€”'
+  const minimum = university.tuitionMin == null ? 'â€”' : Number(university.tuitionMin).toLocaleString()
+  const maximum = university.tuitionMax == null ? 'â€”' : Number(university.tuitionMax).toLocaleString()
+  const range = minimum === maximum ? minimum : minimum + 'â€“' + maximum
   return (university.tuitionCurrency ? university.tuitionCurrency + ' ' : '') + range
 }
 
@@ -288,6 +290,8 @@ export default function UniversitiesIntegrated() {
     setEditing(null)
   }
 
+  const editorDialogRef = useDialogFocus(Boolean(showEditor && editing), closeEditor)
+
   function openAdd() {
     if (countriesLoading || countryError) return
     setNotice(null)
@@ -416,7 +420,7 @@ export default function UniversitiesIntegrated() {
 
   async function archiveUniversity(university) {
     const confirmed = window.confirm(
-      'Archive “' + university.name + '”? It will be hidden from public university listings.',
+      'Archive â€œ' + university.name + 'â€? It will be hidden from public university listings.',
     )
     if (!confirmed) return
     setNotice(null)
@@ -565,10 +569,10 @@ export default function UniversitiesIntegrated() {
       </header>
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={GraduationCap} value={metrics ? metrics.total.toLocaleString() : '—'} label="Total Universities" note="All statuses" />
-        <StatCard icon={CalendarDays} value={metrics ? metrics.drafts.toLocaleString() : '—'} label="Draft Universities" note="Needs review" tone="red" />
-        <StatCard icon={Globe} value={metrics ? metrics.published.toLocaleString() : '—'} label="Published Universities" note="Publicly eligible" tone="blue" />
-        <StatCard icon={Trophy} value={metrics ? metrics.top100.toLocaleString() : '—'} label="Ranked in Top 100" note="Based on stored rank" tone="mint" />
+        <StatCard icon={GraduationCap} value={metrics ? metrics.total.toLocaleString() : 'â€”'} label="Total Universities" note="All statuses" />
+        <StatCard icon={CalendarDays} value={metrics ? metrics.drafts.toLocaleString() : 'â€”'} label="Draft Universities" note="Needs review" tone="red" />
+        <StatCard icon={Globe} value={metrics ? metrics.published.toLocaleString() : 'â€”'} label="Published Universities" note="Publicly eligible" tone="blue" />
+        <StatCard icon={Trophy} value={metrics ? metrics.top100.toLocaleString() : 'â€”'} label="Ranked in Top 100" note="Based on stored rank" tone="mint" />
       </section>
 
       <section className="rounded-xl border border-slate-100 bg-white p-3 shadow-sm">
@@ -583,7 +587,7 @@ export default function UniversitiesIntegrated() {
                 setLoading(true)
               }}
               placeholder="Search name, ranking source, website or details..."
-              className="w-full rounded-lg border border-transparent bg-[#EEF3FF] py-2.5 pl-10 pr-3 text-sm outline-none focus:border-emerald-300"
+              className="w-full rounded-lg border border-transparent bg-[#EEF3FF] py-2.5 pl-10 pr-3 text-sm outline-none focus:border-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
             />
           </div>
           <select value={countryFilter} onChange={(event) => changeFilter(setCountryFilter, event.target.value)} className="rounded-lg bg-[#EEF3FF] px-3 py-2.5 text-sm outline-none" aria-label="Filter by country">
@@ -656,7 +660,7 @@ export default function UniversitiesIntegrated() {
             </thead>
             <tbody className="divide-y divide-blue-50">
               {loading ? (
-                <tr><td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-500">Loading universities…</td></tr>
+                <tr><td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-500">Loading universitiesâ€¦</td></tr>
               ) : universities.length === 0 ? (
                 <tr><td colSpan={10} className="px-4 py-12 text-center text-sm text-slate-500">No universities match your filters.</td></tr>
               ) : universities.map((university, index) => (
@@ -681,7 +685,7 @@ export default function UniversitiesIntegrated() {
                   </td>
                   <td className="px-3 py-4 text-sm text-slate-800">
                     {university.country?.flag && <span className="mr-1.5">{university.country.flag}</span>}
-                    <span>{university.country?.name || '—'}</span>
+                    <span>{university.country?.name || 'â€”'}</span>
                     {university.country?.status === 'INACTIVE' && <span className="ml-1 block text-xs text-amber-700">Inactive country</span>}
                   </td>
                   <td className="px-3 py-4">
@@ -693,19 +697,19 @@ export default function UniversitiesIntegrated() {
                           #{university.ranking}
                         </span>
                         <p className="mt-1 text-xs text-slate-500">
-                          {[university.rankingSource, university.rankingYear].filter(Boolean).join(' · ') || 'Source not provided'}
+                          {[university.rankingSource, university.rankingYear].filter(Boolean).join(' Â· ') || 'Source not provided'}
                         </p>
                       </>
                     )}
                   </td>
                   <td className="max-w-[200px] px-3 py-4 text-sm text-slate-700">
                     {(university.fieldsOfStudy || []).length
-                      ? (university.fieldsOfStudy || []).slice(0, 3).join(', ') + ((university.fieldsOfStudy || []).length > 3 ? '…' : '')
-                      : '—'}
+                      ? (university.fieldsOfStudy || []).slice(0, 3).join(', ') + ((university.fieldsOfStudy || []).length > 3 ? 'â€¦' : '')
+                      : 'â€”'}
                   </td>
                   <td className="whitespace-nowrap px-3 py-4 text-sm font-medium text-emerald-950">{formatTuition(university)}</td>
                   <td className="px-3 py-4 text-sm text-slate-800">
-                    {university.ieltsOverallMin == null ? '—' : 'IELTS ' + Number(university.ieltsOverallMin).toLocaleString()}
+                    {university.ieltsOverallMin == null ? 'â€”' : 'IELTS ' + Number(university.ieltsOverallMin).toLocaleString()}
                     {university.englishRequirement && <p className="mt-1 max-w-[150px] text-xs text-slate-500">{university.englishRequirement}</p>}
                   </td>
                   <td className="px-3 py-4">
@@ -738,8 +742,8 @@ export default function UniversitiesIntegrated() {
 
         <footer className="flex flex-col gap-3 border-t border-slate-100 bg-[#F7F9FF] px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-slate-700">
-            Showing {rangeStart}–{rangeEnd} of {pagination.total.toLocaleString()} universities
-            {selected.length > 0 && <span> · {selected.length} selected</span>}
+            Showing {rangeStart}â€“{rangeEnd} of {pagination.total.toLocaleString()} universities
+            {selected.length > 0 && <span> Â· {selected.length} selected</span>}
           </p>
           <div className="flex items-center gap-2">
             <button disabled={page <= 1 || loading} onClick={() => { setPage((current) => current - 1); setLoading(true) }} className="rounded-lg p-2 text-slate-700 disabled:opacity-40" aria-label="Previous page">
@@ -761,23 +765,23 @@ export default function UniversitiesIntegrated() {
             onClick={moveSelectedToDraft}
             className="rounded-lg bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
           >
-            {bulkSaving ? 'Updating…' : 'Move selected to Draft'}
+            {bulkSaving ? 'Updatingâ€¦' : 'Move selected to Draft'}
           </button>
         </div>
       )}
 
       {showEditor && editing && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <button type="button" aria-label="Close university editor" onClick={closeEditor} className="absolute inset-0 bg-slate-950/30" />
-          <div className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+          <button type="button" aria-label="Close university editor" aria-hidden="true" tabIndex={-1} onClick={closeEditor} className="absolute inset-0 bg-slate-950/30" />
+          <div ref={editorDialogRef} role="dialog" aria-modal="true" aria-labelledby="university-editor-title" tabIndex={-1} className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
               <div>
-                <h2 className="text-lg font-bold text-slate-950">{editing.id ? 'Edit University' : 'Add University'}</h2>
+                <h2 id="university-editor-title" className="text-lg font-bold text-slate-950">{editing.id ? 'Edit University' : 'Add University'}</h2>
                 <p className="mt-1 text-sm text-slate-500">
                   {editing.id ? 'Update profile and ranking information' : 'New universities start as drafts.'}
                 </p>
               </div>
-              <button onClick={closeEditor} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Close">
+              <button type="button" onClick={closeEditor} className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800" aria-label="Close">
                 <X size={19} />
               </button>
             </div>
@@ -801,7 +805,7 @@ export default function UniversitiesIntegrated() {
                       <option value={activeCountry.id} disabled>{activeCountry.name} (inactive)</option>
                     )}
                   </select>
-                  {countriesLoading && <span className="mt-1 block text-xs text-slate-500">Loading active countries…</span>}
+                  {countriesLoading && <span className="mt-1 block text-xs text-slate-500">Loading active countriesâ€¦</span>}
                   {!countriesLoading && activeCountries.length === 0 && (
                     <span className="mt-1 block text-xs text-red-700">No active countries are available.</span>
                   )}
@@ -880,7 +884,7 @@ export default function UniversitiesIntegrated() {
                 </button>
                 {!isArchived && (
                   <button type="submit" disabled={saving} className="rounded-xl bg-[#075B3A] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#06492F] disabled:opacity-50">
-                    {saving ? 'Saving…' : editing.id ? 'Save Changes' : 'Create Draft'}
+                    {saving ? 'Savingâ€¦' : editing.id ? 'Save Changes' : 'Create Draft'}
                   </button>
                 )}
               </div>

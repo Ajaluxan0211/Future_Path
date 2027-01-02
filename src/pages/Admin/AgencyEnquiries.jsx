@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Building2,
   Check,
@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import API_URL from '../../config/api'
+import useDialogFocus from '../../hooks/useDialogFocus'
 
 const PAGE_SIZE = 15
 const STATUSES = ['NEW', 'IN_PROGRESS', 'RESPONDED', 'CLOSED', 'SPAM']
@@ -47,6 +48,7 @@ async function apiRequest(path, options = {}) {
     response = await fetch(API_URL + path, {
       ...options,
       credentials: 'include',
+      cache: 'no-store',
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         Accept: 'application/json',
@@ -106,7 +108,7 @@ function SummaryCard({ label, count, tone }) {
     <div className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm">
       <p className="text-xs font-semibold text-slate-500">{label}</p>
       <p className="mt-2 text-2xl font-bold tracking-tight text-slate-950">
-        {count === null ? '—' : Number(count).toLocaleString()}
+        {count === null ? 'â€”' : Number(count).toLocaleString()}
       </p>
       <span className={'mt-3 inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ' + toneStyles[tone]}>
         From saved enquiries
@@ -246,6 +248,8 @@ export default function AgencyEnquiries() {
     setDetail(null)
     setDetailError('')
   }
+
+  const detailDialogRef = useDialogFocus(Boolean(selectedId), closeDetail)
 
   async function updateStatus(nextStatus) {
     if (!detail || statusUpdateRef.current || nextStatus === detail.status) return
@@ -403,14 +407,14 @@ export default function AgencyEnquiries() {
 
       {selectedId && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30">
-          <button type="button" aria-label="Close enquiry details" onClick={closeDetail} className="absolute inset-0" />
-          <aside className="relative z-10 flex h-full w-full max-w-xl flex-col overflow-y-auto bg-white shadow-2xl">
+          <button type="button" aria-label="Close enquiry details" aria-hidden="true" tabIndex={-1} onClick={closeDetail} className="absolute inset-0" />
+          <aside ref={detailDialogRef} role="dialog" aria-modal="true" aria-labelledby="admin-enquiry-details-title" tabIndex={-1} className="relative z-10 flex h-full w-full max-w-xl flex-col overflow-y-auto bg-white shadow-2xl">
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-[#f3f6ff] px-5 py-4">
               <div>
-                <h2 className="font-bold text-slate-900">Enquiry details</h2>
+                <h2 id="admin-enquiry-details-title" className="font-bold text-slate-900">Enquiry details</h2>
                 <p className="mt-1 text-xs text-slate-500">Private administrator view</p>
               </div>
-              <button type="button" onClick={closeDetail} disabled={updatingStatus} aria-label="Close panel" className="rounded-lg p-2 hover:bg-white disabled:opacity-50"><X size={18} /></button>
+              <button type="button" onClick={closeDetail} disabled={updatingStatus} aria-label="Close panel" className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800 disabled:opacity-50"><X size={18} /></button>
             </div>
 
             {detailLoading ? (

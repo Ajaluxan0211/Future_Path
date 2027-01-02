@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
+import useDialogFocus from '../../hooks/useDialogFocus'
 
 const API_URL = `${API_BASE_URL}/api`
 const STORIES_URL = `${API_URL}/stories`
@@ -78,6 +79,7 @@ export default function Stories() {
       const response = await fetch(AUTH_URL, {
         method: 'GET',
         credentials: 'include',
+        cache: 'no-store',
         headers: {
           Accept: 'application/json',
         },
@@ -140,6 +142,7 @@ export default function Stories() {
     fetch(AUTH_URL, {
       method: 'GET',
       credentials: 'include',
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     })
@@ -274,6 +277,8 @@ export default function Stories() {
     })
   }
 
+  const storyFormDialogRef = useDialogFocus(showForm, closeForm)
+
   async function handleSubmit(event) {
     event.preventDefault()
     setError('')
@@ -302,6 +307,7 @@ export default function Stories() {
       const currentUserResponse = await fetch(AUTH_URL, {
         method: 'GET',
         credentials: 'include',
+        cache: 'no-store',
         headers: {
           Accept: 'application/json',
         },
@@ -331,6 +337,7 @@ export default function Stories() {
       const response = await fetch(STORIES_URL, {
         method: 'POST',
         credentials: 'include',
+        cache: 'no-store',
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
@@ -452,7 +459,7 @@ export default function Stories() {
               onChange={(event) => changeSearch(event.target.value)}
               placeholder="Search destinations or stories"
               aria-label="Search stories"
-              className="w-full rounded-lg border border-transparent bg-[#E9F0E9] py-2 pl-9 pr-3 text-sm outline-none focus:border-[#087653] focus:bg-white"
+              className="w-full rounded-lg border border-transparent bg-[#E9F0E9] py-2 pl-9 pr-3 text-sm outline-none focus:border-[#087653] focus:bg-white focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
             />
           </div>
         </div>
@@ -633,9 +640,11 @@ export default function Stories() {
           }}
         >
           <div
+            ref={storyFormDialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="share-story-title"
+            tabIndex={-1}
             className="my-auto w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
           >
             <div className="flex items-start justify-between gap-4">
@@ -658,7 +667,7 @@ export default function Stories() {
                 type="button"
                 aria-label="Close form"
                 onClick={closeForm}
-                className="rounded-lg p-2 text-[#647168] hover:bg-[#EEF4EF]"
+                className="rounded-lg p-2 text-[#647168] hover:bg-[#EEF4EF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
               >
                 <X size={18} />
               </button>
@@ -678,7 +687,7 @@ export default function Stories() {
                 <button
                   type="button"
                   onClick={closeForm}
-                  className="mt-4 rounded-lg bg-[#087653] px-4 py-2 text-sm font-semibold text-white"
+                  className="mt-4 min-h-11 rounded-lg bg-[#087653] px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
                 >
                   Close
                 </button>
@@ -719,7 +728,7 @@ export default function Stories() {
                         setForm({ ...form, country: event.target.value })
                       }
                       placeholder="e.g. Australia"
-                      className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653]"
+                      className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653] focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                     />
                   </div>
 
@@ -737,7 +746,7 @@ export default function Stories() {
                       onChange={(event) =>
                         setForm({ ...form, category: event.target.value })
                       }
-                      className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653]"
+                      className="w-full rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653] focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                     >
                       <option>Student Visa</option>
                       <option>Work Visa</option>
@@ -765,7 +774,7 @@ export default function Stories() {
                       setForm({ ...form, story: event.target.value })
                     }
                     placeholder="Share your experience and advice..."
-                    className="w-full resize-y rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653]"
+                    className="w-full resize-y rounded-lg border border-[#CFDAD0] bg-[#F5F9F5] px-3 py-2.5 text-sm outline-none focus:border-[#087653] focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                   />
                 </div>
 

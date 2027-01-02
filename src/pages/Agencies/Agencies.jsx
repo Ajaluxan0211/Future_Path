@@ -163,13 +163,13 @@ export default function Agencies() {
             <label htmlFor="agency-search" className="mb-2 block text-xs font-bold uppercase tracking-widest text-slate-500">Search agencies</label>
             <div className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 focus-within:border-emerald-600 focus-within:ring-4 focus-within:ring-emerald-50">
               <Search size={18} className="shrink-0 text-slate-400" />
-              <input id="agency-search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Name, service, or country..." className="min-w-0 w-full py-3 outline-none" />
+              <input id="agency-search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Name, service, or country..." className="min-w-0 w-full py-3 outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1" />
             </div>
           </div>
 
           <div>
             <label htmlFor="agency-country" className="mb-2 block text-xs font-bold uppercase tracking-widest text-slate-500">Country</label>
-            <select id="agency-country" value={country} onChange={(event) => setCountry(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none focus:border-emerald-600">
+            <select id="agency-country" value={country} onChange={(event) => setCountry(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none focus:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1">
               <option value="">All countries</option>
               {countries.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
@@ -177,7 +177,7 @@ export default function Agencies() {
 
           <div>
             <label htmlFor="agency-service" className="mb-2 block text-xs font-bold uppercase tracking-widest text-slate-500">Service</label>
-            <select id="agency-service" value={service} onChange={(event) => setService(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none focus:border-emerald-600">
+            <select id="agency-service" value={service} onChange={(event) => setService(event.target.value)} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 outline-none focus:border-emerald-600 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1">
               <option value="">All services</option>
               {services.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>

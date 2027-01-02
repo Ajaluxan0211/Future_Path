@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+﻿import { useState, useRef, useEffect } from 'react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
 import {
   ChevronDown,
   Globe,
@@ -20,7 +20,7 @@ import API_BASE_URL from '../config/api'
 const EXPLORE_ITEMS = [
   {
     label: 'Countries',
-    desc: 'Explore 40+ destinations',
+    desc: 'Browse active destination profiles',
     icon: Globe,
     color: 'bg-green-50 text-green-700',
     to: '/countries',
@@ -63,6 +63,7 @@ const EXPLORE_ITEMS = [
 ]
 
 export default function Navbar() {
+  const navigate = useNavigate()
   const [exploreOpen, setExploreOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
@@ -73,6 +74,12 @@ export default function Navbar() {
   const { status, user, logout, refreshSession } = useAuth()
 
   const dropRef = useRef(null)
+  const accountRef = useRef(null)
+  const mobileNavigationRef = useRef(null)
+  const mobileTriggerRef = useRef(null)
+  const desktopExploreTriggerRef = useRef(null)
+  const mobileExploreTriggerRef = useRef(null)
+  const accountTriggerRef = useRef(null)
 
   const closeMenus = () => {
     setExploreOpen(false)
@@ -87,6 +94,7 @@ export default function Navbar() {
     const result = await logout()
     if (result.success) {
       closeMenus()
+      navigate('/', { replace: true })
     } else {
       setLogoutError(result.error || 'Unable to log out. Please try again.')
     }
@@ -103,6 +111,7 @@ export default function Navbar() {
     fetch(`${API_BASE_URL}/api/agency/mine`, {
       method: 'GET',
       credentials: 'include',
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     })
@@ -133,17 +142,47 @@ export default function Navbar() {
 
   useEffect(() => {
     const handleOutsideClick = (event) => {
-      if (dropRef.current && !dropRef.current.contains(event.target)) {
+      if (dropRef.current && !dropRef.current.contains(event.target)) setExploreOpen(false)
+      if (accountRef.current && !accountRef.current.contains(event.target)) setAccountOpen(false)
+      if (
+        mobileOpen &&
+        mobileNavigationRef.current &&
+        !mobileNavigationRef.current.contains(event.target) &&
+        !mobileTriggerRef.current?.contains(event.target)
+      ) {
+        setMobileOpen(false)
         setExploreOpen(false)
       }
     }
 
+    const handleKeyDown = (event) => {
+      if (event.key !== 'Escape') return
+      if (accountOpen) {
+        setAccountOpen(false)
+        accountTriggerRef.current?.focus()
+      } else if (exploreOpen && mobileOpen) {
+        setExploreOpen(false)
+        mobileExploreTriggerRef.current?.focus()
+      } else if (mobileOpen) {
+        setMobileOpen(false)
+        setExploreOpen(false)
+        mobileTriggerRef.current?.focus()
+      } else if (exploreOpen) {
+        setExploreOpen(false)
+        desktopExploreTriggerRef.current?.focus()
+      }
+    }
+
     document.addEventListener('mousedown', handleOutsideClick)
-    return () => document.removeEventListener('mousedown', handleOutsideClick)
-  }, [])
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [accountOpen, exploreOpen, mobileOpen])
 
   const navLinkClass = ({ isActive }) =>
-    `whitespace-nowrap text-[15px] font-medium transition-colors duration-200 ${
+    `inline-flex min-h-11 items-center whitespace-nowrap text-[15px] font-medium transition-colors duration-200 ${
       isActive
         ? 'text-[#0B603A]'
         : 'text-slate-600 hover:text-[#0B603A]'
@@ -188,10 +227,12 @@ export default function Navbar() {
           {/* Explore dropdown */}
           <div className="relative" ref={dropRef}>
             <button
+              ref={desktopExploreTriggerRef}
               type="button"
               onClick={() => setExploreOpen((open) => !open)}
               aria-expanded={exploreOpen}
-              className="flex items-center gap-1 whitespace-nowrap text-[15px] font-medium text-slate-600 transition-colors hover:text-[#0B603A]"
+              aria-controls="desktop-explore-menu"
+              className="flex min-h-11 items-center gap-1 whitespace-nowrap rounded-md text-[15px] font-medium text-slate-600 transition-colors hover:text-[#0B603A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
             >
               Explore
               <ChevronDown
@@ -202,8 +243,7 @@ export default function Navbar() {
               />
             </button>
 
-            {exploreOpen && (
-              <div className="absolute left-0 top-full z-50 mt-4 w-[460px] rounded-2xl border border-gray-100 bg-white p-4 shadow-xl">
+            <div id="desktop-explore-menu" hidden={!exploreOpen} className="absolute left-0 top-full z-50 mt-4 w-[min(460px,calc(100vw-2rem))] rounded-2xl border border-gray-100 bg-white p-4 shadow-xl">
                 <div className="grid grid-cols-2 gap-1">
                   {EXPLORE_ITEMS.map((item) => {
                     const Icon = item.icon
@@ -225,7 +265,7 @@ export default function Navbar() {
                           <div className="text-sm font-semibold text-gray-900 transition-colors group-hover:text-[#0B603A]">
                             {item.label}
                           </div>
-                          <div className="mt-0.5 text-xs text-gray-400">
+                          <div className="mt-0.5 text-xs text-gray-500">
                             {item.desc}
                           </div>
                         </div>
@@ -233,8 +273,7 @@ export default function Navbar() {
                     )
                   })}
                 </div>
-              </div>
-            )}
+            </div>
           </div>
 
           <NavLink to="/agencies" className={navLinkClass}>
@@ -262,7 +301,7 @@ export default function Navbar() {
         {/* Right: session-aware account actions */}
         <div className="hidden shrink-0 items-center justify-self-end gap-5 lg:flex">
           {status === 'loading' ? (
-            <span className="text-xs text-slate-400" role="status">Checking session…</span>
+            <span className="text-xs text-slate-600" role="status">Checking sessionâ€¦</span>
           ) : status === 'error' ? (
             <button
               type="button"
@@ -272,52 +311,46 @@ export default function Navbar() {
               Retry session check
             </button>
           ) : isStudent || isAgency ? (
-            <div className="relative">
+            <div className="relative" ref={accountRef}>
               <button
+                ref={accountTriggerRef}
                 type="button"
                 onClick={() => setAccountOpen((open) => !open)}
                 aria-expanded={accountOpen}
-                className="flex max-w-48 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-emerald-50 hover:text-[#0B603A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
+                aria-controls="public-account-menu"
+                className="flex min-h-11 max-w-48 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-emerald-50 hover:text-[#0B603A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
               >
                 <span className="max-w-36 truncate">{isAgency ? agencyAccountName || user.name || 'Agency account' : user.name || 'My account'}</span>
                 <ChevronDown size={15} className={accountOpen ? 'rotate-180' : ''} />
               </button>
-              {accountOpen && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-gray-100 bg-white p-3 shadow-xl">
+              <div id="public-account-menu" hidden={!accountOpen} className="absolute right-0 top-full z-50 mt-2 w-56 max-w-[calc(100vw-2rem)] rounded-xl border border-gray-100 bg-white p-3 shadow-xl">
                   <p className="break-words px-2 py-2 text-sm font-semibold text-slate-800">
                     {isAgency ? agencyAccountName || user.name || 'Agency account' : user.name || 'Student account'}
                   </p>
                   {isAgency ? (
                     <>
                       <Link
-                        to="/agency/dashboard"
-                        onClick={closeMenus}
-                        className="block rounded-lg px-2 py-2 text-sm font-medium text-[#075C36] hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
-                      >
-                        Agency dashboard
-                      </Link>
-                      <Link
                         to="/agency/profile"
                         onClick={closeMenus}
-                        className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                        className="block min-h-11 rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                       >
-                        Business profile
+                        Profile Settings
                       </Link>
                       {agencyIsApproved && (
                         <Link
                           to="/agency/enquiries"
                           onClick={closeMenus}
-                          className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                          className="block min-h-11 rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                         >
-                          My enquiries
+                          Received Enquiries
                         </Link>
                       )}
                       <Link
                         to="/agency/application-status"
                         onClick={closeMenus}
-                        className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                        className="block min-h-11 rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                       >
-                        Application status
+                        Application Status
                       </Link>
                     </>
                   ) : (
@@ -325,16 +358,16 @@ export default function Navbar() {
                       <Link
                         to="/student/profile"
                         onClick={closeMenus}
-                        className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50"
+                        className="block min-h-11 rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                       >
                         Profile
                       </Link>
                       <Link
-                        to="/student/dashboard"
+                        to="/student/enquiries"
                         onClick={closeMenus}
-                        className="block rounded-lg px-2 py-2 text-sm font-medium text-[#075C36] hover:bg-emerald-50"
+                        className="block min-h-11 rounded-lg px-2 py-2 text-sm font-medium text-[#075C36] hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                       >
-                        Student dashboard
+                        My Enquiries
                       </Link>
                     </>
                   )}
@@ -342,19 +375,18 @@ export default function Navbar() {
                     type="button"
                     onClick={handleLogout}
                     disabled={loggingOut}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800 disabled:opacity-60"
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800 disabled:opacity-60"
                   >
                     <LogOut size={16} />
-                    {loggingOut ? 'Logging out…' : 'Log out'}
+                    {loggingOut ? 'Signing outâ€¦' : 'Sign out'}
                   </button>
-                </div>
-              )}
+              </div>
             </div>
           ) : (
             <>
               <Link
                 to="/login"
-                className="whitespace-nowrap text-[15px] font-medium text-slate-700 transition-colors hover:text-[#0B603A]"
+              className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md text-[15px] font-medium text-slate-700 transition-colors hover:text-[#0B603A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800"
               >
                 Login
               </Link>
@@ -372,26 +404,27 @@ export default function Navbar() {
 
         {/* Mobile menu button */}
         <button
+          ref={mobileTriggerRef}
           type="button"
           onClick={() => setMobileOpen((open) => !open)}
-          className="col-start-3 flex h-10 w-10 items-center justify-self-end rounded-lg text-slate-700 hover:bg-gray-100 lg:hidden"
+          className="col-start-3 flex h-11 w-11 items-center justify-self-end rounded-lg text-slate-700 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 lg:hidden"
           aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
           aria-expanded={mobileOpen}
+          aria-controls="mobile-navigation"
         >
           {mobileOpen ? <X size={23} /> : <Menu size={23} />}
         </button>
       </div>
 
       {/* Mobile navigation */}
-      {mobileOpen && (
-        <div className="border-t border-gray-100 bg-white px-5 py-4 shadow-lg lg:hidden">
+      <div id="mobile-navigation" ref={mobileNavigationRef} hidden={!mobileOpen} className="border-t border-gray-100 bg-white px-5 py-4 shadow-lg lg:hidden">
           <div className="flex flex-col gap-1">
             <NavLink
               to="/"
               end
               onClick={closeMenus}
               className={({ isActive }) =>
-                `rounded-lg px-3 py-2.5 text-sm font-medium ${
+                `min-h-11 rounded-lg px-3 py-2.5 text-sm font-medium ${
                   isActive
                     ? 'bg-green-50 text-[#0B603A]'
                     : 'text-slate-600 hover:bg-gray-50'
@@ -402,9 +435,12 @@ export default function Navbar() {
             </NavLink>
 
             <button
+              ref={mobileExploreTriggerRef}
               type="button"
               onClick={() => setExploreOpen((open) => !open)}
-              className="flex items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-600 hover:bg-gray-50"
+              aria-expanded={exploreOpen}
+              aria-controls="mobile-explore-menu"
+              className="flex min-h-11 items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm font-medium text-slate-600 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
             >
               Explore
               <ChevronDown
@@ -415,26 +451,24 @@ export default function Navbar() {
               />
             </button>
 
-            {exploreOpen && (
-              <div className="ml-3 flex flex-col border-l-2 border-green-100 pl-3">
+            <div id="mobile-explore-menu" className={`ml-3 flex-col border-l-2 border-green-100 pl-3 ${exploreOpen ? 'flex' : 'hidden'}`}>
                 {EXPLORE_ITEMS.map((item) => (
                   <Link
                     key={item.label}
                     to={item.to}
                     onClick={closeMenus}
-                    className="rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-green-50 hover:text-[#0B603A]"
+                    className="min-h-11 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-green-50 hover:text-[#0B603A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                   >
                     {item.label}
                   </Link>
                 ))}
-              </div>
-            )}
+            </div>
 
             <NavLink
               to="/agencies"
               onClick={closeMenus}
               className={({ isActive }) =>
-                `rounded-lg px-3 py-2.5 text-sm font-medium ${
+                `min-h-11 rounded-lg px-3 py-2.5 text-sm font-medium ${
                   isActive
                     ? 'bg-green-50 text-[#0B603A]'
                     : 'text-slate-600 hover:bg-gray-50'
@@ -468,7 +502,7 @@ export default function Navbar() {
 
             {status === 'loading' ? (
               <p className="mt-2 border-t border-gray-100 pt-4 text-center text-sm text-slate-500" role="status">
-                Checking session…
+                Checking sessionâ€¦
               </p>
             ) : status === 'error' ? (
               <button
@@ -486,18 +520,11 @@ export default function Navbar() {
                 {isAgency ? (
                   <>
                       <Link
-                      to="/agency/dashboard"
-                      onClick={closeMenus}
-                        className="mb-2 flex w-full items-center justify-center rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-[#075C36] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
-                    >
-                      Agency dashboard
-                    </Link>
-                      <Link
                       to="/agency/profile"
                       onClick={closeMenus}
-                        className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
+                      className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                     >
-                      Business profile
+                      Profile Settings
                     </Link>
                     {agencyIsApproved && (
                       <Link
@@ -505,7 +532,7 @@ export default function Navbar() {
                         onClick={closeMenus}
                         className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                       >
-                        My enquiries
+                        Received Enquiries
                       </Link>
                     )}
                     <Link
@@ -513,24 +540,24 @@ export default function Navbar() {
                       onClick={closeMenus}
                       className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                     >
-                      Application status
+                      Application Status
                     </Link>
                   </>
                 ) : (
                   <>
-                    <Link
+                <Link
                       to="/student/profile"
                       onClick={closeMenus}
-                      className="mb-2 flex w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700"
+                  className="mb-2 flex min-h-11 w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                     >
                       Profile
                     </Link>
-                    <Link
-                      to="/student/dashboard"
+                <Link
+                      to="/student/enquiries"
                       onClick={closeMenus}
-                      className="mb-2 flex w-full items-center justify-center rounded-lg bg-emerald-50 px-4 py-2.5 text-sm font-semibold text-[#075C36]"
+                  className="mb-2 flex min-h-11 w-full items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                     >
-                      Student dashboard
+                      My Enquiries
                     </Link>
                   </>
                 )}
@@ -541,7 +568,7 @@ export default function Navbar() {
                   className="flex w-full items-center justify-center gap-2 rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800 disabled:opacity-60"
                 >
                   <LogOut size={16} />
-                  {loggingOut ? 'Logging out…' : 'Log out'}
+                  {loggingOut ? 'Signing outâ€¦' : 'Sign out'}
                 </button>
               </div>
             ) : (
@@ -549,7 +576,7 @@ export default function Navbar() {
                 <Link
                   to="/login"
                   onClick={closeMenus}
-                  className="flex-1 rounded-lg border border-gray-200 px-4 py-2.5 text-center text-sm font-medium text-slate-700"
+                  className="flex min-h-11 flex-1 items-center justify-center rounded-lg border border-gray-200 px-4 py-2.5 text-center text-sm font-medium text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                 >
                   Login
                 </Link>
@@ -557,7 +584,7 @@ export default function Navbar() {
                 <Link
                   to="/register"
                   onClick={closeMenus}
-                  className="flex-1 rounded-lg bg-[#0B603A] px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-[#084B2D]"
+                  className="flex min-h-11 flex-1 items-center justify-center rounded-lg bg-[#0B603A] px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-[#084B2D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                 >
                   Sign Up
                 </Link>
@@ -565,8 +592,7 @@ export default function Navbar() {
             )}
             {logoutError && <p className="mt-3 text-sm text-red-700" role="alert">{logoutError}</p>}
           </div>
-        </div>
-      )}
+      </div>
     </nav>
   )
 }

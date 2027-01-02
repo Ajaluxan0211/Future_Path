@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { ClipboardCheck, Compass, ExternalLink, Inbox, LogOut, UserRound } from 'lucide-react'
+import { ClipboardCheck, ExternalLink, Inbox, LogOut, UserRound } from 'lucide-react'
 import futurePathLogo from '../assets/futurepath-logo.png'
 import useAuth from '../auth/useAuth'
 import API_BASE_URL from '../config/api'
 
 const AGENCY_NAVIGATION = [
-  { label: 'Dashboard', to: '/agency/dashboard', icon: Compass, end: true },
   { label: 'Application status', to: '/agency/application-status', icon: ClipboardCheck, end: true },
   { label: 'Profile', to: '/agency/profile', icon: UserRound, end: true },
   { label: 'My enquiries', to: '/agency/enquiries', icon: Inbox, end: true },
@@ -26,6 +25,7 @@ export default function AgencyLayout() {
     fetch(`${API_BASE_URL}/api/agency/mine`, {
       method: 'GET',
       credentials: 'include',
+      cache: 'no-store',
       headers: { Accept: 'application/json' },
       signal: controller.signal,
     })
@@ -57,7 +57,7 @@ export default function AgencyLayout() {
         setLoggingOut(false)
         return
       }
-      navigate('/login', { replace: true })
+      navigate('/', { replace: true })
     } catch {
       setLogoutError('Unable to log out. Please try again.')
       setLoggingOut(false)
@@ -65,7 +65,7 @@ export default function AgencyLayout() {
   }
 
   const linkClass = ({ isActive }) =>
-    `flex shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+    `flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
       isActive
         ? 'bg-emerald-50 text-[#075C36]'
         : 'text-slate-600 hover:bg-slate-50 hover:text-[#075C36]'
@@ -82,7 +82,7 @@ export default function AgencyLayout() {
     <div className="min-h-screen bg-[#F0F7F4]">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex min-h-[72px] max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <Link to="/agency/dashboard" aria-label="FuturePath agency dashboard" className="shrink-0">
+          <Link to="/" aria-label="FuturePath home" className="shrink-0">
             <img src={futurePathLogo} alt="FuturePath" className="h-10 w-auto max-w-[190px] object-contain" />
           </Link>
 
@@ -100,12 +100,12 @@ export default function AgencyLayout() {
             <button
               type="button"
               onClick={handleLogout}
-              aria-label={loggingOut ? 'Logging out' : 'Log out'}
+              aria-label={loggingOut ? 'Logging out on all devices' : 'Log out everywhere'}
               disabled={loggingOut}
               className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-wait disabled:opacity-60"
             >
               <LogOut size={16} />
-              <span className="hidden sm:inline">{loggingOut ? 'Logging out…' : 'Log out'}</span>
+              <span className="hidden sm:inline">{loggingOut ? 'Logging outâ€¦' : 'Log out everywhere'}</span>
             </button>
           </div>
         </div>

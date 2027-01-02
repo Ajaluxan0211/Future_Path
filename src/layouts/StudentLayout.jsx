@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   Award,
   BookOpen,
   ChevronDown,
-  Compass,
   Globe2,
   GraduationCap,
   LogOut,
@@ -18,7 +17,6 @@ import futurePathLogo from '../assets/futurepath-logo.png'
 import useAuth from '../auth/useAuth'
 
 const STUDENT_NAVIGATION = [
-  { label: 'Dashboard', to: '/student/dashboard', icon: Compass, end: true },
   { label: 'Profile', to: '/student/profile', icon: UserRound, end: true },
   { label: 'My Enquiries', to: '/student/enquiries', icon: MessageSquareText, end: true },
   { label: 'Countries', to: '/countries', icon: Globe2 },
@@ -36,6 +34,29 @@ export default function StudentLayout() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  const accountMenuRef = useRef(null)
+  const accountTriggerRef = useRef(null)
+
+  useEffect(() => {
+    if (!accountMenuOpen) return undefined
+
+    function handleOutsideClick(event) {
+      if (!accountMenuRef.current?.contains(event.target)) setAccountMenuOpen(false)
+    }
+
+    function handleKeyDown(event) {
+      if (event.key !== 'Escape') return
+      setAccountMenuOpen(false)
+      accountTriggerRef.current?.focus()
+    }
+
+    document.addEventListener('mousedown', handleOutsideClick)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [accountMenuOpen])
 
   async function handleLogout() {
     if (loggingOut) return
@@ -44,7 +65,7 @@ export default function StudentLayout() {
 
     const result = await logout()
     if (result.success) {
-      navigate('/login', { replace: true })
+      navigate('/', { replace: true })
       return
     }
 
@@ -53,7 +74,7 @@ export default function StudentLayout() {
   }
 
   const linkClass = ({ isActive }) =>
-    `flex shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+    `flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 ${
       isActive
         ? 'bg-emerald-50 text-[#075C36]'
         : 'text-slate-600 hover:bg-slate-50 hover:text-[#075C36]'
@@ -63,7 +84,7 @@ export default function StudentLayout() {
     <div className="min-h-screen bg-[#F0F7F4]">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
         <div className="mx-auto flex min-h-[72px] max-w-[1600px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <Link to="/student/dashboard" aria-label="FuturePath student dashboard" className="shrink-0">
+          <Link to="/" aria-label="FuturePath home" className="shrink-0">
             <img src={futurePathLogo} alt="FuturePath" className="h-10 w-auto max-w-[190px] object-contain" />
           </Link>
 
@@ -74,19 +95,19 @@ export default function StudentLayout() {
             >
               Public website
             </Link>
-            <div className="relative">
+            <div className="relative" ref={accountMenuRef}>
               <button
+                ref={accountTriggerRef}
                 type="button"
                 onClick={() => setAccountMenuOpen((open) => !open)}
                 aria-expanded={accountMenuOpen}
-                aria-haspopup="menu"
-                className="flex max-w-[190px] items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-emerald-50 sm:max-w-[260px] sm:px-3"
+                aria-controls="student-account-menu"
+                className="flex min-h-11 max-w-[190px] items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 sm:max-w-[260px] sm:px-3"
               >
                 <span className="min-w-0 truncate">{user?.name || 'Student account'}</span>
                 <ChevronDown size={16} className={`shrink-0 transition-transform ${accountMenuOpen ? 'rotate-180' : ''}`} />
               </button>
-              {accountMenuOpen && (
-                <div className="absolute right-0 top-full z-40 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-100 bg-white p-3 shadow-lg" role="menu">
+              <nav id="student-account-menu" hidden={!accountMenuOpen} aria-label="Student account" className="absolute right-0 top-full z-40 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-slate-100 bg-white p-3 shadow-lg">
                   <p className="break-words px-2 py-1 text-sm font-semibold text-slate-800">
                     {user?.name || 'Student account'}
                   </p>
@@ -94,16 +115,14 @@ export default function StudentLayout() {
                   <Link
                     to="/student/profile"
                     onClick={() => setAccountMenuOpen(false)}
-                    className="block rounded-lg px-2 py-2 text-sm font-medium text-[#075C36] hover:bg-emerald-50"
-                    role="menuitem"
+                    className="block min-h-11 rounded-lg px-2 py-2 text-sm font-medium text-[#075C36] hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800"
                   >
                     Profile
                   </Link>
                   <Link
                     to="/"
                     onClick={() => setAccountMenuOpen(false)}
-                    className="block rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 sm:hidden"
-                    role="menuitem"
+                    className="block min-h-11 rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800 sm:hidden"
                   >
                     Public website
                   </Link>
@@ -111,14 +130,13 @@ export default function StudentLayout() {
                     type="button"
                     onClick={handleLogout}
                     disabled={loggingOut}
-                    className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
-                    role="menuitem"
+                    aria-label={loggingOut ? 'Logging out on all devices' : 'Log out everywhere'}
+                    className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium text-slate-600 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-800 disabled:cursor-wait disabled:opacity-60"
                   >
                     <LogOut size={16} />
-                    {loggingOut ? 'Logging out…' : 'Log out'}
+                    {loggingOut ? 'Logging out…' : 'Log out everywhere'}
                   </button>
-                </div>
-              )}
+              </nav>
             </div>
           </div>
         </div>

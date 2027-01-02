@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Building2, RotateCcw } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
@@ -33,7 +33,7 @@ function EnquirySkeleton() {
           <div className="mt-5 h-16 rounded bg-slate-100" />
         </div>
       ))}
-      <span className="sr-only">Loading your enquiries…</span>
+      <span className="sr-only">Loading your enquiriesâ€¦</span>
     </div>
   )
 }
@@ -69,6 +69,7 @@ export default function StudentEnquiries() {
         const response = await fetch(`${API_BASE_URL}/api/student/enquiries?${query}`, {
           method: 'GET',
           credentials: 'include',
+          cache: 'no-store',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         })

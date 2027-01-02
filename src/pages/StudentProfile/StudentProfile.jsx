@@ -1,4 +1,4 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import { CircleCheck, LoaderCircle, UserRound } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
 import useAuth from '../../auth/useAuth'
@@ -54,6 +54,7 @@ export default function StudentProfile() {
       const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
         method: 'PATCH',
         credentials: 'include',
+        cache: 'no-store',
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
@@ -102,7 +103,7 @@ export default function StudentProfile() {
       <main className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm" role="status" aria-live="polite">
         <div className="h-6 w-40 animate-pulse rounded bg-slate-100" />
         <div className="mt-5 h-12 animate-pulse rounded-lg bg-slate-100" />
-        <p className="mt-4 text-sm text-slate-500">Loading your profile…</p>
+        <p className="mt-4 text-sm text-slate-500">Loading your profileâ€¦</p>
       </main>
     )
   }
@@ -205,7 +206,7 @@ export default function StudentProfile() {
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0B603A] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#084B2D] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving && <LoaderCircle size={16} className="animate-spin" />}
-              {saving ? 'Saving…' : 'Save changes'}
+              {saving ? 'Savingâ€¦' : 'Save changes'}
             </button>
           </div>
         </form>

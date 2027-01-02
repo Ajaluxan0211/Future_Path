@@ -1,6 +1,8 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { withAdminAuditTransaction } from "../services/adminAudit.js";
+import { changedFieldNames, sameIdSet } from "../services/adminMutationMetadata.js";
 import {
   paginationResponse,
   parseCatalogStatus,
@@ -16,6 +18,13 @@ import {
 
 const publicRoutes = express.Router();
 const adminRoutes = express.Router();
+const NOT_FOUND = "ADMIN_AUDIT_MUTATION_NOT_FOUND";
+
+function controlError(code, message = code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
 const publicInclude = {
   countries: { where: { country: { status: "ACTIVE" } }, include: { country: { select: { id: true, name: true, code: true } } } },
   universities: { where: { university: { status: "PUBLISHED", country: { status: "ACTIVE" } } }, include: { university: { select: { id: true, name: true, slug: true, country: { select: { id: true, name: true, code: true } } } } } },
@@ -123,14 +132,14 @@ function validateScholarship(body, partial = false) {
   return { data, countryIds: countryIds.value, universityIds: universityIds.value };
 }
 
-async function validateRelations(countryIds, universityIds, isGlobal) {
+async function validateRelations(database, countryIds, universityIds, isGlobal) {
   if (!isGlobal && !countryIds?.length && !universityIds?.length) return "A non-global scholarship must be associated with at least one country or university.";
   if (countryIds?.length) {
-    const countries = await prisma.country.findMany({ where: { id: { in: countryIds } }, select: { id: true } });
+    const countries = await database.country.findMany({ where: { id: { in: countryIds } }, select: { id: true } });
     if (countries.length !== countryIds.length) return "One or more countryIds do not match existing countries.";
   }
   if (universityIds?.length) {
-    const universities = await prisma.university.findMany({ where: { id: { in: universityIds } }, select: { id: true, countryId: true } });
+    const universities = await database.university.findMany({ where: { id: { in: universityIds } }, select: { id: true, countryId: true } });
     if (universities.length !== universityIds.length) return "One or more universityIds do not match existing universities.";
   }
   return null;
@@ -213,51 +222,96 @@ adminRoutes.get("/:id", async (req, res) => {
   } catch (error) { return sendPrismaError(res, error, "Admin scholarship detail error:"); }
 });
 
-adminRoutes.post("/", async (req, res) => {
-  const { data, countryIds, universityIds, error } = validateScholarship(req.body ?? {});
-  if (error) return res.status(400).json({ success: false, message: error });
-  if (req.body?.status !== undefined && String(req.body.status).toUpperCase() !== "DRAFT") return res.status(400).json({ success: false, message: "New scholarship records must start in DRAFT status." });
-  try {
-    const relationError = await validateRelations(countryIds, universityIds, data.isGlobal ?? false);
-    if (relationError) return res.status(400).json({ success: false, message: relationError });
-    const scholarship = await prisma.scholarship.create({
-      data: { ...data, ...relationCreate(countryIds, universityIds) },
-      include: adminInclude,
-    });
-    return res.status(201).json({ success: true, scholarship });
-  } catch (err) { return sendPrismaError(res, err, "Admin scholarship create error:"); }
-});
+export function createAdminScholarshipMutationHandlers({ db = prisma, auditTransaction = withAdminAuditTransaction } = {}) {
+  return {
+    create: async (req, res) => {
+      const { data, countryIds, universityIds, error } = validateScholarship(req.body ?? {});
+      if (error) return res.status(400).json({ success: false, message: error });
+      if (req.body?.status !== undefined && String(req.body.status).toUpperCase() !== "DRAFT") return res.status(400).json({ success: false, message: "New scholarship records must start in DRAFT status." });
+      try {
+        const scholarship = await auditTransaction(db, req, async (transaction, audit) => {
+          const relationError = await validateRelations(transaction, countryIds, universityIds, data.isGlobal ?? false);
+          if (relationError) throw controlError("ADMIN_AUDIT_VALIDATION", relationError);
+          const created = await transaction.scholarship.create({
+            data: { ...data, ...relationCreate(countryIds, universityIds) },
+            include: adminInclude,
+          });
+          await audit.record({ action: "scholarship.create", resourceType: "SCHOLARSHIP", resourceId: created.id, metadata: { status: created.status } });
+          return created;
+        });
+        return res.status(201).json({ success: true, scholarship });
+      } catch (error) {
+        if (error?.code === "ADMIN_AUDIT_VALIDATION") return res.status(400).json({ success: false, message: error.message });
+        return sendPrismaError(res, error, "Admin scholarship create error:");
+      }
+    },
+    update: async (req, res) => {
+      const { data, countryIds, universityIds, error } = validateScholarship(req.body ?? {}, true);
+      if (error) return res.status(400).json({ success: false, message: error });
+      if (req.body?.status !== undefined) {
+        const status = parseCatalogStatus(req.body.status);
+        if (status.error) return res.status(400).json({ success: false, message: status.error });
+        data.status = status.value;
+      }
+      try {
+        const scholarship = await auditTransaction(db, req, async (transaction, audit) => {
+          const existing = await transaction.scholarship.findUnique({
+            where: { id: req.params.id },
+            include: { countries: { select: { countryId: true } }, universities: { select: { universityId: true } } },
+          });
+          if (!existing) throw controlError(NOT_FOUND);
+          const nextCountryIds = countryIds ?? existing.countries.map((relation) => relation.countryId);
+          const nextUniversityIds = universityIds ?? existing.universities.map((relation) => relation.universityId);
+          const relationError = await validateRelations(transaction, nextCountryIds, nextUniversityIds, data.isGlobal ?? existing.isGlobal);
+          if (relationError) throw controlError("ADMIN_AUDIT_VALIDATION", relationError);
+          const fundingAmount = data.fundingAmount !== undefined ? data.fundingAmount : existing.fundingAmount;
+          const fundingCurrency = data.fundingCurrency !== undefined ? data.fundingCurrency : existing.fundingCurrency;
+          if ((fundingAmount != null) !== (fundingCurrency != null)) throw controlError("ADMIN_AUDIT_VALIDATION", "fundingAmount and fundingCurrency must be provided together.");
 
-adminRoutes.patch("/:id", async (req, res) => {
-  const { data, countryIds, universityIds, error } = validateScholarship(req.body ?? {}, true);
-  if (error) return res.status(400).json({ success: false, message: error });
-  if (req.body?.status !== undefined) {
-    const status = parseCatalogStatus(req.body.status);
-    if (status.error) return res.status(400).json({ success: false, message: status.error });
-    data.status = status.value;
-  }
-  try {
-    const current = await prisma.scholarship.findUnique({ where: { id: req.params.id }, include: { countries: { select: { countryId: true } }, universities: { select: { universityId: true } } } });
-    if (!current) return res.status(404).json({ success: false, message: "Scholarship not found." });
-    const nextCountryIds = countryIds ?? current.countries.map((relation) => relation.countryId);
-    const nextUniversityIds = universityIds ?? current.universities.map((relation) => relation.universityId);
-    const relationError = await validateRelations(nextCountryIds, nextUniversityIds, data.isGlobal ?? current.isGlobal);
-    if (relationError) return res.status(400).json({ success: false, message: relationError });
-    const fundingAmount = data.fundingAmount !== undefined ? data.fundingAmount : current.fundingAmount;
-    const fundingCurrency = data.fundingCurrency !== undefined ? data.fundingCurrency : current.fundingCurrency;
-    if ((fundingAmount != null) !== (fundingCurrency != null)) return res.status(400).json({ success: false, message: "fundingAmount and fundingCurrency must be provided together." });
-    if (countryIds !== undefined) data.countries = { deleteMany: {}, create: relationCreate(countryIds, []).countries.create };
-    if (universityIds !== undefined) data.universities = { deleteMany: {}, create: relationCreate([], universityIds).universities.create };
-    const scholarship = await prisma.scholarship.update({ where: { id: req.params.id }, data, include: adminInclude });
-    return res.json({ success: true, scholarship });
-  } catch (err) { return sendPrismaError(res, err, "Admin scholarship update error:"); }
-});
+          const changedFields = changedFieldNames(existing, data);
+          const previousCountryIds = existing.countries.map((relation) => relation.countryId);
+          const previousUniversityIds = existing.universities.map((relation) => relation.universityId);
+          if (countryIds !== undefined && !sameIdSet(previousCountryIds, countryIds)) changedFields.push("countries");
+          if (universityIds !== undefined && !sameIdSet(previousUniversityIds, universityIds)) changedFields.push("universities");
+          if (countryIds !== undefined) data.countries = { deleteMany: {}, create: relationCreate(countryIds, []).countries.create };
+          if (universityIds !== undefined) data.universities = { deleteMany: {}, create: relationCreate([], universityIds).universities.create };
+          const updated = await transaction.scholarship.update({ where: { id: req.params.id }, data, include: adminInclude });
+          const metadata = { changedFields };
+          if (changedFields.includes("status")) {
+            metadata.previousStatus = existing.status;
+            metadata.newStatus = updated.status;
+          }
+          await audit.record({ action: "scholarship.update", resourceType: "SCHOLARSHIP", resourceId: existing.id, metadata });
+          return updated;
+        });
+        return res.json({ success: true, scholarship });
+      } catch (error) {
+        if (error?.code === NOT_FOUND || error?.code === "P2025") return res.status(404).json({ success: false, message: "Scholarship not found." });
+        if (error?.code === "ADMIN_AUDIT_VALIDATION") return res.status(400).json({ success: false, message: error.message });
+        return sendPrismaError(res, error, "Admin scholarship update error:");
+      }
+    },
+    archive: async (req, res) => {
+      try {
+        const scholarship = await auditTransaction(db, req, async (transaction, audit) => {
+          const existing = await transaction.scholarship.findUnique({ where: { id: req.params.id }, select: { id: true, status: true } });
+          if (!existing) throw controlError(NOT_FOUND);
+          const updated = await transaction.scholarship.update({ where: { id: req.params.id }, data: { status: "ARCHIVED" } });
+          await audit.record({ action: "scholarship.archive", resourceType: "SCHOLARSHIP", resourceId: existing.id, metadata: { previousStatus: existing.status, newStatus: updated.status } });
+          return updated;
+        });
+        return res.json({ success: true, scholarship });
+      } catch (error) {
+        if (error?.code === NOT_FOUND || error?.code === "P2025") return res.status(404).json({ success: false, message: "Scholarship not found." });
+        return sendPrismaError(res, error, "Admin scholarship archive error:");
+      }
+    },
+  };
+}
 
-adminRoutes.delete("/:id", async (req, res) => {
-  try {
-    const scholarship = await prisma.scholarship.update({ where: { id: req.params.id }, data: { status: "ARCHIVED" } });
-    return res.json({ success: true, scholarship });
-  } catch (error) { return sendPrismaError(res, error, "Admin scholarship archive error:"); }
-});
+const scholarshipMutationHandlers = createAdminScholarshipMutationHandlers();
+adminRoutes.post("/", scholarshipMutationHandlers.create);
+adminRoutes.patch("/:id", scholarshipMutationHandlers.update);
+adminRoutes.delete("/:id", scholarshipMutationHandlers.archive);
 
 export { publicRoutes as scholarshipRoutes, adminRoutes as adminScholarshipRoutes };

@@ -153,7 +153,7 @@ function FilterInput({ label, value, onChange, placeholder, type = 'text', min, 
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
         aria-label={label}
-        className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition-colors focus:border-green-700"
+                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition-colors focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
       />
     </label>
   )
@@ -168,7 +168,7 @@ function FilterSelect({ label, value, onChange, children, disabled = false }) {
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
         aria-label={label}
-        className="min-w-0 max-w-full w-full appearance-none rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition-colors focus:border-green-700 disabled:cursor-wait disabled:bg-gray-50 disabled:text-gray-400"
+                className="min-w-0 max-w-full w-full appearance-none rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition-colors focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1 disabled:cursor-wait disabled:bg-gray-50 disabled:text-gray-400"
       >
         {children}
       </select>
@@ -336,7 +336,7 @@ export default function Universities() {
                 onChange={(event) => { setSearch(event.target.value); setPage(1) }}
                 placeholder="Search university name..."
                 aria-label="Search universities by name"
-                className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-800 outline-none transition-colors focus:border-green-700"
+                className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-800 outline-none transition-colors focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
               />
             </label>
 

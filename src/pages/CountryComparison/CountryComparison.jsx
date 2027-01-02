@@ -1,7 +1,9 @@
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Check, Globe, X, LoaderCircle, RefreshCw } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
+import { formatCatalogCount } from './countryComparisonData.mjs'
 
 // Backend API
 const API_URL = `${API_BASE_URL}/api/countries/comparison`
@@ -80,98 +82,42 @@ function displayValue(value) {
     value === undefined ||
     value === ''
   ) {
-    return 'Not specified'
+    return 'Unavailable'
   }
 
   if (Array.isArray(value)) {
-    return value.length ? value.join(', ') : 'Not specified'
+    return value.length ? value.join(', ') : 'Unavailable'
   }
 
   return value
 }
 
-// Format tuition fees
-function getTuition(country) {
-  const minimum = Number(country.tuitionMin || 0)
-  const maximum = Number(country.tuitionMax || 0)
-  const currency = country.tuitionCurrency || 'USD'
-
-  if (!minimum && !maximum) {
-    return 'Not specified'
-  }
-
-  const formatNumber = (number) =>
-    new Intl.NumberFormat('en-US').format(number)
-
-  return `${formatNumber(minimum)} – ${formatNumber(maximum)} ${currency} / year`
-}
-
 // Comparison sections
 const comparisonSections = [
   {
-    title: 'Education',
+    title: 'FuturePath catalog listings',
     rows: [
       {
-        label: 'Average Tuition / Year',
-        getValue: (country) => getTuition(country),
+        label: 'Universities listed on FuturePath',
+        getValue: (country) => formatCatalogCount(country.catalogCounts?.universities),
       },
       {
-        label: 'Universities Listed',
-        getValue: (country) => country.universities,
+        label: 'Courses listed on FuturePath',
+        getValue: (country) => formatCatalogCount(country.catalogCounts?.courses),
       },
       {
-        label: 'Scholarships Available',
-        getValue: (country) => country.scholarships,
+        label: 'Scholarships listed on FuturePath',
+        getValue: (country) => formatCatalogCount(country.catalogCounts?.scholarships),
       },
       {
-        label: 'Popular Courses',
-        getValue: (country) => country.popularCourses,
-      },
-      {
-        label: 'Education Approval',
-        getValue: (country) =>
-          country.approval !== undefined
-            ? `${country.approval}%`
-            : undefined,
+        label: 'Published visa guides listed on FuturePath',
+        getValue: (country) => formatCatalogCount(country.catalogCounts?.visaGuides),
       },
     ],
   },
   {
-    title: 'Visa & Immigration',
+    title: 'Country profile',
     rows: [
-      {
-        label: 'Visa Fee',
-        getValue: (country) => country.visaFee,
-      },
-      {
-        label: 'Processing Time',
-        getValue: (country) => country.processingTime,
-      },
-      {
-        label: 'Available Visa Types',
-        getValue: (country) => country.visas,
-      },
-      {
-        label: 'Post-Study Work',
-        getValue: (country) => country.postStudyWork,
-      },
-      {
-        label: 'PR Pathway',
-        getValue: (country) => country.prPathway,
-      },
-    ],
-  },
-  {
-    title: 'Living & Career',
-    rows: [
-      {
-        label: 'Cost of Living',
-        getValue: (country) => country.costOfLiving,
-      },
-      {
-        label: 'Popular Opportunities',
-        getValue: (country) => country.tags,
-      },
       {
         label: 'Region',
         getValue: (country) => country.region,
@@ -185,35 +131,7 @@ export default function CountryComparison() {
   const [selectedCountriesState, setSelectedCountries] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-
-  // Fetch active countries from the backend
-  const fetchCountries = async () => {
-    try {
-      const response = await fetch(API_URL)
-
-      if (!response.ok) {
-        throw new Error('Unable to load countries.')
-      }
-
-      const data = await response.json()
-
-      if (!data.success) {
-        throw new Error(
-          data.message || 'Failed to load countries.'
-        )
-      }
-
-      setCountries(data.countries || [])
-      setError('')
-    } catch (err) {
-      console.error('Country comparison error:', err)
-      setError(
-        err.message || 'Something went wrong while loading countries.'
-      )
-    } finally {
-      setLoading(false)
-    }
-  }
+  const [reloadVersion, setReloadVersion] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -221,21 +139,22 @@ export default function CountryComparison() {
 
     fetch(API_URL, { signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error('Unable to load countries.')
-        return response.json()
-      })
-      .then((data) => {
-        if (!data.success) {
-          throw new Error(data.message || 'Failed to load countries.')
+        if (!response.ok) throw new Error('COUNTRY_COMPARISON_REQUEST_FAILED')
+        const data = await response.json()
+        if (!data.success || !Array.isArray(data.countries)) {
+          throw new Error('COUNTRY_COMPARISON_RESPONSE_INVALID')
         }
+        return data.countries
+      })
+      .then((nextCountries) => {
         if (!active) return
-        setCountries(data.countries || [])
-        setError('')
+        setCountries(nextCountries)
       })
       .catch((err) => {
         if (active && err.name !== 'AbortError') {
-          console.error('Country comparison error:', err)
-          setError(err.message || 'Something went wrong while loading countries.')
+          console.error('Country comparison request failed.')
+          setCountries([])
+          setError('Country comparison data could not be loaded. Please try again.')
         }
       })
       .finally(() => {
@@ -246,7 +165,7 @@ export default function CountryComparison() {
       active = false
       controller.abort()
     }
-  }, [])
+  }, [reloadVersion])
 
   const selectedCountries = selectedCountriesState.filter((selected) =>
     countries.some((country) => country.id === selected.id)
@@ -255,7 +174,7 @@ export default function CountryComparison() {
   const refreshCountries = () => {
     setLoading(true)
     setError('')
-    fetchCountries()
+    setReloadVersion((current) => current + 1)
   }
 
   // Toggle one country at a time
@@ -311,9 +230,13 @@ export default function CountryComparison() {
           </h1>
 
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base">
-            Compare tuition fees, visa requirements, living costs
-            and career opportunities to find your ideal destination.
+            Compare active destinations using published FuturePath catalog listings.
+            Counts describe opportunities listed on FuturePath, not nationwide totals.
+            Confirm current visa requirements with official government sources.
           </p>
+          <Link to="/visas" className="mt-2 inline-flex rounded-sm text-sm font-semibold text-emerald-800 underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+            Browse published visa guidance
+          </Link>
         </header>
 
         {/* Country selection card */}
@@ -337,7 +260,7 @@ export default function CountryComparison() {
 
           {/* Loading */}
           {loading && (
-            <div className="flex min-h-32 items-center justify-center gap-3 text-sm text-slate-500">
+            <div role="status" aria-live="polite" className="flex min-h-32 items-center justify-center gap-3 text-sm text-slate-500">
               <LoaderCircle className="animate-spin" size={20} />
               Loading countries...
             </div>
@@ -345,7 +268,7 @@ export default function CountryComparison() {
 
           {/* Error */}
           {!loading && error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-center">
+            <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-5 text-center">
               <p className="text-sm font-medium text-red-700">
                 {error}
               </p>
@@ -353,7 +276,8 @@ export default function CountryComparison() {
               <button
                 type="button"
                 onClick={refreshCountries}
-                className="mt-3 inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+                disabled={loading}
+                className="mt-3 inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
               >
                 <RefreshCw size={15} />
                 Try again
@@ -371,7 +295,7 @@ export default function CountryComparison() {
               </h3>
 
               <p className="mt-1 text-xs text-slate-500">
-                Countries will appear here when an administrator activates them.
+                Active countries will appear here when they are available on FuturePath.
               </p>
             </div>
           )}
@@ -394,7 +318,7 @@ export default function CountryComparison() {
                       selected
                         ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500'
                         : 'border-slate-200 bg-white hover:border-emerald-400 hover:bg-slate-50'
-                    } ${
+                    } focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
                       !selected && limitReached
                         ? 'cursor-not-allowed opacity-50'
                         : 'cursor-pointer'
@@ -483,7 +407,7 @@ export default function CountryComparison() {
               <button
                 type="button"
                 onClick={clearSelection}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 sm:text-sm"
+                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 sm:text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
               >
                 <X size={15} />
                 Clear selection
@@ -492,7 +416,7 @@ export default function CountryComparison() {
           </div>
 
           {/* Empty comparison */}
-          {!hasSelectedCountries && (
+          {!loading && !error && !hasSelectedCountries && (
             <div className="flex min-h-44 flex-col items-center justify-center px-4 py-10 text-center">
               <Globe size={32} className="mb-3 text-slate-400" />
 
@@ -507,7 +431,7 @@ export default function CountryComparison() {
           )}
 
           {/* Comparison table */}
-          {hasSelectedCountries && (
+          {hasSelectedCountries && !loading && !error && (
             <div className="w-full overflow-x-auto">
               <table className="w-full min-w-[650px] border-collapse text-left text-sm">
 
@@ -555,9 +479,9 @@ export default function CountryComparison() {
 
                 <tbody>
                   {comparisonSections.map((section) => (
-                    <>
+                    <Fragment key={section.title}>
                       {/* Section heading */}
-                      <tr key={section.title}>
+                      <tr>
                         <td
                           colSpan={selectedCountries.length + 1}
                           className="bg-slate-50 px-4 py-3 text-xs font-bold uppercase tracking-wide text-emerald-800 sm:px-6"
@@ -586,7 +510,7 @@ export default function CountryComparison() {
                           ))}
                         </tr>
                       ))}
-                    </>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>

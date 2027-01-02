@@ -1,4 +1,4 @@
-
+﻿
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Globe2,
@@ -15,6 +15,7 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 import API_BASE_URL from "../../config/api";
+import useDialogFocus from "../../hooks/useDialogFocus";
 
 // Local country images (stored in src/assets/countries/)
 import australiaImage from "../../assets/countries/australia.jpg";
@@ -104,7 +105,7 @@ function resolveCountryImage(image, countryName = "") {
 const EMPTY_COUNTRY = {
   name: "",
   code: "",
-  flag: "🌍",
+  flag: "ðŸŒ",
   region: "Asia Pacific",
   image: "",
   description: "",
@@ -159,6 +160,8 @@ export default function Countries() {
   const [noticeError, setNoticeError] = useState(false);
 
   const [imageError, setImageError] = useState(false);
+  const closePanel = () => setPanelOpen(false);
+  const panelDialogRef = useDialogFocus(panelOpen, closePanel);
 
   // ==========================================
   // LOAD COUNTRIES FROM BACKEND
@@ -170,6 +173,7 @@ export default function Countries() {
       const response = await fetch(`${API_URL}/admin/all`, {
         method: "GET",
         credentials: "include",
+        cache: "no-store",
       });
 
       const data = await response.json();
@@ -198,6 +202,7 @@ export default function Countries() {
     fetch(`${API_URL}/admin/all`, {
       method: "GET",
       credentials: "include",
+      cache: "no-store",
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -410,7 +415,7 @@ export default function Countries() {
     const payload = {
       name: form.name.trim(),
       code: form.code.trim().toUpperCase(),
-      flag: form.flag.trim() || "🌍",
+      flag: form.flag.trim() || "ðŸŒ",
       region: form.region,
       image: form.image.trim(),
       description: form.description.trim(),
@@ -437,6 +442,7 @@ export default function Countries() {
       const response = await fetch(url, {
         method: selected ? "PATCH" : "POST",
         credentials: "include",
+        cache: "no-store",
         headers: {
           "Content-Type": "application/json",
         },
@@ -477,6 +483,7 @@ export default function Countries() {
         {
           method: "PATCH",
           credentials: "include",
+          cache: "no-store",
           headers: {
             "Content-Type": "application/json",
           },
@@ -729,7 +736,7 @@ export default function Countries() {
                           />
                         ) : (
                           <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-emerald-50 text-xl">
-                            {country.flag || "🌍"}
+                            {country.flag || "ðŸŒ"}
                           </span>
                         )}
 
@@ -739,7 +746,7 @@ export default function Countries() {
                           </p>
 
                           <p className="mt-0.5 text-xs text-slate-500">
-                            {country.code} • {country.region}
+                            {country.code} â€¢ {country.region}
                           </p>
                         </div>
                       </div>
@@ -780,7 +787,7 @@ export default function Countries() {
                       <span
                         className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${getStatusStyle(country.status)}`}
                       >
-                        ● {getStatusLabel(country.status)}
+                        â— {getStatusLabel(country.status)}
                       </span>
                     </td>
 
@@ -856,17 +863,19 @@ export default function Countries() {
           <button
             type="button"
             aria-label="Close country editor"
-            onClick={() => setPanelOpen(false)}
+            aria-hidden="true"
+            tabIndex={-1}
+            onClick={closePanel}
             className="absolute inset-0 bg-slate-950/30"
           />
 
-          <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+          <aside ref={panelDialogRef} role="dialog" aria-modal="true" aria-labelledby="country-editor-title" tabIndex={-1} className="relative z-10 flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
 
             {/* PANEL HEADER */}
 
             <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
               <div>
-                <h2 className="text-lg font-bold">
+                <h2 id="country-editor-title" className="text-lg font-bold">
                   {selected ? "Edit Country" : "Add Country"}
                 </h2>
 
@@ -877,8 +886,9 @@ export default function Countries() {
 
               <button
                 type="button"
-                onClick={() => setPanelOpen(false)}
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                onClick={closePanel}
+                aria-label="Close country editor"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
               >
                 <X size={20} />
               </button>
@@ -895,7 +905,7 @@ export default function Countries() {
 
               <div className="flex items-center gap-3">
                 <span className="text-3xl">
-                  {form.flag || "🌍"}
+                  {form.flag || "ðŸŒ"}
                 </span>
 
                 <div>
@@ -904,7 +914,7 @@ export default function Countries() {
                   </p>
 
                   <span className="text-xs text-slate-500">
-                    {form.code || "Country code"} · {getStatusLabel(form.status)}
+                    {form.code || "Country code"} Â· {getStatusLabel(form.status)}
                   </span>
                 </div>
               </div>
@@ -958,7 +968,7 @@ export default function Countries() {
                     onChange={(e) =>
                       setForm({ ...form, flag: e.target.value })
                     }
-                    placeholder="🇦🇺"
+                    placeholder="ðŸ‡¦ðŸ‡º"
                   />
                 </div>
               </div>
@@ -1315,7 +1325,7 @@ export default function Countries() {
             <div className="border-t border-slate-100 p-4">
               <button
                 type="button"
-                onClick={() => setPanelOpen(false)}
+                onClick={closePanel}
                 className="w-full rounded-xl bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-200"
               >
                 Close

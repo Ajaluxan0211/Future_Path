@@ -1,6 +1,8 @@
 import express from "express";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { withAdminAuditTransaction } from "../services/adminAudit.js";
+import { changedFieldNames } from "../services/adminMutationMetadata.js";
 import {
   paginationResponse,
   parseCatalogStatus,
@@ -19,6 +21,22 @@ const include = { country: { select: { id: true, name: true, code: true } } };
 const adminInclude = {
   country: { select: { id: true, name: true, code: true, flag: true, status: true } },
 };
+const NOT_FOUND = "ADMIN_AUDIT_MUTATION_NOT_FOUND";
+
+function controlError(code, message = code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function updateAuditMetadata(action, existing, updated, changedFields) {
+  const metadata = { changedFields };
+  if (changedFields.includes("status")) {
+    metadata.previousStatus = existing.status;
+    metadata.newStatus = updated.status;
+  }
+  return { action, resourceType: "UNIVERSITY", resourceId: existing.id, metadata };
+}
 
 function publicWhere(query) {
   const where = { status: "PUBLISHED", country: { status: "ACTIVE" } };
@@ -186,47 +204,79 @@ adminRoutes.get("/:id", async (req, res) => {
   } catch (error) { return sendPrismaError(res, error, "Admin university detail error:"); }
 });
 
-adminRoutes.post("/", async (req, res) => {
-  const { data, error } = validateUniversity(req.body ?? {});
-  if (error) return res.status(400).json({ success: false, message: error });
-  if (req.body?.status !== undefined && String(req.body.status).toUpperCase() !== "DRAFT") return res.status(400).json({ success: false, message: "New university records must start in DRAFT status." });
-  try {
-    const country = await prisma.country.findUnique({ where: { id: data.countryId }, select: { id: true } });
-    if (!country) return res.status(400).json({ success: false, message: "countryId does not match an existing country." });
-    const university = await prisma.university.create({ data, include: adminInclude });
-    return res.status(201).json({ success: true, university });
-  } catch (err) { return sendPrismaError(res, err, "Admin university create error:"); }
-});
+export function createAdminUniversityMutationHandlers({ db = prisma, auditTransaction = withAdminAuditTransaction } = {}) {
+  return {
+    create: async (req, res) => {
+      const { data, error } = validateUniversity(req.body ?? {});
+      if (error) return res.status(400).json({ success: false, message: error });
+      if (req.body?.status !== undefined && String(req.body.status).toUpperCase() !== "DRAFT") return res.status(400).json({ success: false, message: "New university records must start in DRAFT status." });
+      try {
+        const university = await auditTransaction(db, req, async (transaction, audit) => {
+          const country = await transaction.country.findUnique({ where: { id: data.countryId }, select: { id: true } });
+          if (!country) throw controlError("ADMIN_AUDIT_VALIDATION", "countryId does not match an existing country.");
+          const created = await transaction.university.create({ data, include: adminInclude });
+          await audit.record({ action: "university.create", resourceType: "UNIVERSITY", resourceId: created.id, metadata: { status: created.status } });
+          return created;
+        });
+        return res.status(201).json({ success: true, university });
+      } catch (error) {
+        if (error?.code === "ADMIN_AUDIT_VALIDATION") return res.status(400).json({ success: false, message: error.message });
+        return sendPrismaError(res, error, "Admin university create error:");
+      }
+    },
+    update: async (req, res) => {
+      const { data, error } = validateUniversity(req.body ?? {}, true);
+      if (error) return res.status(400).json({ success: false, message: error });
+      if (req.body?.status !== undefined) {
+        const status = parseCatalogStatus(req.body.status);
+        if (status.error) return res.status(400).json({ success: false, message: status.error });
+        data.status = status.value;
+      }
+      try {
+        const university = await auditTransaction(db, req, async (transaction, audit) => {
+          const existing = await transaction.university.findUnique({ where: { id: req.params.id } });
+          if (!existing) throw controlError(NOT_FOUND);
+          if (data.countryId && !(await transaction.country.findUnique({ where: { id: data.countryId }, select: { id: true } }))) {
+            throw controlError("ADMIN_AUDIT_VALIDATION", "countryId does not match an existing country.");
+          }
+          const tuitionMin = data.tuitionMin !== undefined ? data.tuitionMin : existing.tuitionMin;
+          const tuitionMax = data.tuitionMax !== undefined ? data.tuitionMax : existing.tuitionMax;
+          const tuitionCurrency = data.tuitionCurrency !== undefined ? data.tuitionCurrency : existing.tuitionCurrency;
+          if ((tuitionMin != null || tuitionMax != null) !== (tuitionCurrency != null)) throw controlError("ADMIN_AUDIT_VALIDATION", "tuition values and tuitionCurrency must be provided together.");
+          if (tuitionMin != null && tuitionMax != null && Number(tuitionMin) > Number(tuitionMax)) throw controlError("ADMIN_AUDIT_VALIDATION", "tuitionMin cannot exceed tuitionMax.");
+          const updated = await transaction.university.update({ where: { id: req.params.id }, data, include: adminInclude });
+          const changedFields = changedFieldNames(existing, data);
+          await audit.record(updateAuditMetadata("university.update", existing, updated, changedFields));
+          return updated;
+        });
+        return res.json({ success: true, university });
+      } catch (error) {
+        if (error?.code === NOT_FOUND || error?.code === "P2025") return res.status(404).json({ success: false, message: "University not found." });
+        if (error?.code === "ADMIN_AUDIT_VALIDATION") return res.status(400).json({ success: false, message: error.message });
+        return sendPrismaError(res, error, "Admin university update error:");
+      }
+    },
+    archive: async (req, res) => {
+      try {
+        const university = await auditTransaction(db, req, async (transaction, audit) => {
+          const existing = await transaction.university.findUnique({ where: { id: req.params.id }, select: { id: true, status: true } });
+          if (!existing) throw controlError(NOT_FOUND);
+          const updated = await transaction.university.update({ where: { id: req.params.id }, data: { status: "ARCHIVED" } });
+          await audit.record({ action: "university.archive", resourceType: "UNIVERSITY", resourceId: existing.id, metadata: { previousStatus: existing.status, newStatus: updated.status } });
+          return updated;
+        });
+        return res.json({ success: true, university });
+      } catch (error) {
+        if (error?.code === NOT_FOUND || error?.code === "P2025") return res.status(404).json({ success: false, message: "University not found." });
+        return sendPrismaError(res, error, "Admin university archive error:");
+      }
+    },
+  };
+}
 
-adminRoutes.patch("/:id", async (req, res) => {
-  const { data, error } = validateUniversity(req.body ?? {}, true);
-  if (error) return res.status(400).json({ success: false, message: error });
-  if (req.body?.status !== undefined) {
-    const status = parseCatalogStatus(req.body.status);
-    if (status.error) return res.status(400).json({ success: false, message: status.error });
-    data.status = status.value;
-  }
-  try {
-    const current = await prisma.university.findUnique({ where: { id: req.params.id }, select: { tuitionMin: true, tuitionMax: true, tuitionCurrency: true } });
-    if (!current) return res.status(404).json({ success: false, message: "University not found." });
-    if (data.countryId && !(await prisma.country.findUnique({ where: { id: data.countryId }, select: { id: true } }))) {
-      return res.status(400).json({ success: false, message: "countryId does not match an existing country." });
-    }
-    const tuitionMin = data.tuitionMin !== undefined ? data.tuitionMin : current.tuitionMin;
-    const tuitionMax = data.tuitionMax !== undefined ? data.tuitionMax : current.tuitionMax;
-    const tuitionCurrency = data.tuitionCurrency !== undefined ? data.tuitionCurrency : current.tuitionCurrency;
-    if ((tuitionMin != null || tuitionMax != null) !== (tuitionCurrency != null)) return res.status(400).json({ success: false, message: "tuition values and tuitionCurrency must be provided together." });
-    if (tuitionMin != null && tuitionMax != null && Number(tuitionMin) > Number(tuitionMax)) return res.status(400).json({ success: false, message: "tuitionMin cannot exceed tuitionMax." });
-    const university = await prisma.university.update({ where: { id: req.params.id }, data, include: adminInclude });
-    return res.json({ success: true, university });
-  } catch (err) { return sendPrismaError(res, err, "Admin university update error:"); }
-});
-
-adminRoutes.delete("/:id", async (req, res) => {
-  try {
-    const university = await prisma.university.update({ where: { id: req.params.id }, data: { status: "ARCHIVED" } });
-    return res.json({ success: true, university });
-  } catch (error) { return sendPrismaError(res, error, "Admin university archive error:"); }
-});
+const universityMutationHandlers = createAdminUniversityMutationHandlers();
+adminRoutes.post("/", universityMutationHandlers.create);
+adminRoutes.patch("/:id", universityMutationHandlers.update);
+adminRoutes.delete("/:id", universityMutationHandlers.archive);
 
 export { publicRoutes as universityRoutes, adminRoutes as adminUniversityRoutes };

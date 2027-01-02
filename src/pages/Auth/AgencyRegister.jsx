@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Building2, FileText, FileUp, CircleCheck, AlertTriangle, ArrowRight } from 'lucide-react'
+import { Building2, FileText, FileUp, CircleCheck, AlertTriangle, ArrowRight, Eye, EyeOff } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
 import useAuth from '../../auth/useAuth'
 
@@ -14,6 +14,15 @@ const documents = [
 ]
 const inputClass = 'mt-1.5 w-full min-w-0 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 outline-none focus:border-[#0B603A] focus-visible:ring-2 focus-visible:ring-[#0B603A]/20'
 const labelClass = 'block text-xs font-bold uppercase tracking-wide text-gray-500'
+const AUTOCOMPLETE_BY_FIELD = {
+  companyName: 'organization',
+  ownerName: 'name',
+  email: 'email',
+  phone: 'tel',
+  address: 'street-address',
+  city: 'address-level2',
+  website: 'url',
+}
 
 async function fetchActiveCountries(signal) {
   const response = await fetch(`${API}/countries`, {
@@ -45,6 +54,7 @@ export default function AgencyRegister() {
   const [countries, setCountries] = useState([])
   const [countriesLoading, setCountriesLoading] = useState(true)
   const [countriesError, setCountriesError] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [form, setForm] = useState({ companyName: '', ownerName: '', email: '', password: '', phone: '', address: '', city: '', website: '', country: '', services: [], countries: [] })
 
   const loadCountries = useCallback(async () => {
@@ -131,14 +141,14 @@ export default function AgencyRegister() {
     documents.forEach((doc) => { if (uploadedFiles[doc.id]) body.append(doc.id, uploadedFiles[doc.id]) })
     setBusy(true)
     try {
-      const response = await fetch(`${API}/agency/register`, { method: 'POST', body, credentials: 'include', headers: { Accept: 'application/json' } })
+      const response = await fetch(`${API}/agency/register`, { method: 'POST', body, credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || data.success !== true) throw new Error(data.message || 'Application submission failed. Please check the details and try again.')
       if (data.user?.role !== 'AGENCY' || data.agency?.verificationStatus !== 'PENDING') {
         throw new Error('The server returned an unexpected registration response. Contact support before trying again.')
       }
       setAuthenticatedUser(data.user)
-      navigate('/agency/dashboard', { replace: true, state: { registrationSubmitted: true } })
+      navigate('/agency/application-status', { replace: true, state: { registrationSubmitted: true } })
     } catch (err) { setError(err.message === 'Failed to fetch' ? 'Could not connect to FuturePath. Please try again when the service is available.' : err.message || 'Application submission failed. Please try again.') }
     finally { setBusy(false) }
   }
@@ -151,7 +161,33 @@ export default function AgencyRegister() {
         <Field label="Agency / Company Name *" name="companyName" value={form.companyName} onChange={updateField} placeholder="Your agency name"/>
         <Field label="Owner / Director Name *" name="ownerName" value={form.ownerName} onChange={updateField} placeholder="Full name"/>
         <Field label="Business Email *" name="email" type="email" value={form.email} onChange={updateField} placeholder="contact@agency.com"/>
-        <Field label="Account Password * (minimum 8 characters)" name="password" type="password" value={form.password} onChange={updateField} placeholder="Create a secure password"/>
+        <div>
+          <label className={labelClass} htmlFor="agency-account-password">Account Password * (minimum 8 characters)</label>
+          <div className="relative">
+            <input
+              id="agency-account-password"
+              name="password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              minLength={8}
+              required
+              value={form.password}
+              onChange={updateField}
+              placeholder="Create a secure password"
+              className={`${inputClass} pr-12`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((visible) => !visible)}
+              aria-label={showPassword ? 'Hide account password' : 'Show account password'}
+              aria-pressed={showPassword}
+              aria-controls="agency-account-password"
+              className="absolute right-0.5 top-0.5 flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
+            >
+              {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+            </button>
+          </div>
+        </div>
         <Field label="Phone Number *" name="phone" type="tel" value={form.phone} onChange={updateField} placeholder="+94..."/>
         <Field label="Office Address *" name="address" value={form.address} onChange={updateField} placeholder="Office address"/>
         <div>
@@ -174,9 +210,9 @@ export default function AgencyRegister() {
         {error && <Error>{error}</Error>}<button type="submit" disabled={busy} className="mt-5 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-3.5 font-bold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800 disabled:cursor-wait disabled:opacity-60">{busy ? 'Submitting...' : 'Submit for Verification'} <ArrowRight size={18}/></button><button type="button" onClick={() => {setStep(1);setError('')}} disabled={busy} className="mt-3 min-h-11 w-full py-2 text-sm text-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-wait disabled:opacity-60">← Back to Agency Info</button>
       </form>
     </>}
-    <p className="mt-6 text-center text-sm text-gray-500">Already have an account? <Link to="/login" className="rounded font-semibold text-green-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">Log in</Link></p>
+    <p className="mt-6 text-center text-sm text-gray-500">Already have an account? <Link to="/login" state={{ role: 'agency' }} className="rounded font-semibold text-green-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">Log in</Link></p>
   </div></div>
 }
-function Field({label, ...props}) { return <div><label className={labelClass} htmlFor={props.name}>{label}</label><input id={props.name} required={label.includes('*')} className={inputClass} {...props}/></div> }
+function Field({label, ...props}) { return <div><label className={labelClass} htmlFor={props.name}>{label}</label><input id={props.name} autoComplete={props.autoComplete || AUTOCOMPLETE_BY_FIELD[props.name]} required={label.includes('*')} className={inputClass} {...props}/></div> }
 function Error({children}) { return <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{children}</p> }
 function Progress({step}) { return <ol aria-label="Agency registration steps" className="my-8 flex justify-center gap-6 text-sm sm:gap-12">{['Agency Info','Documents'].map((label,i)=><li key={label} aria-current={step===i+1?'step':undefined} className={step===i+1?'font-bold text-green-800':'text-gray-500'}>{i+1}. {label}</li>)}</ol> }

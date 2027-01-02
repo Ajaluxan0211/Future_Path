@@ -1,0 +1,1859 @@
+name: FuturePath CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - feature/codex-development
+      - main
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-ci:
+    name: backend-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:1/futurepath_ci?schema=public
+      JWT_SECRET: ci-only-synthetic-value-not-a-credential
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "1"
+      SMTP_SECURE: "true"
+      SMTP_USER: ci-only
+      SMTP_PASSWORD: ci-only-synthetic-value-not-a-credential
+      EMAIL_FROM: ci@futurepath-ci.invalid
+      PUBLIC_APP_URL: https://futurepath-ci.invalid
+      FRONTEND_URL: https://futurepath-ci.invalid
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install backend dependencies
+        run: npm ci --no-audit
+        working-directory: backend
+
+      - name: Validate Prisma schema
+        run: npm exec -- prisma validate
+        working-directory: backend
+
+      - name: Generate Prisma Client
+        run: npm exec -- prisma generate
+        working-directory: backend
+
+      - name: Run backend regression suite
+        run: npm test
+        working-directory: backend
+
+      - name: Require Linux document symlink test to execute and pass
+        shell: bash
+        working-directory: backend
+        run: |
+          report_file="$RUNNER_TEMP/agency-document-symlink.tap"
+          test_name='^private document symlinks are rejected$'
+          trap 'rm -f "$report_file"' EXIT
+
+          set +e
+          node --test --test-reporter=tap --test-name-pattern="$test_name" test/agencyVerificationDocument.routes.test.js >"$report_file" 2>&1
+          test_status=$?
+          set -e
+
+          if [ "$test_status" -ne 0 ]; then
+            echo "::error title=Document symlink test::The focused Node test process failed (exit ${test_status})."
+            exit "$test_status"
+          fi
+
+          if ! grep -Eq '^ok [0-9]+ - private document symlinks are rejected$' "$report_file"; then
+            echo "::error title=Document symlink test::The required test was missing, skipped, or did not report a passing TAP result."
+            exit 1
+          fi
+
+          echo "PASS: the private document symlink rejection test executed without a skip."
+
+  frontend-ci:
+    name: frontend-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VITE_API_URL: https://api.futurepath-ci.invalid
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Install frontend dependencies
+        run: npm ci --no-audit
+
+      - name: Run frontend lint
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
+
+  history-secret-scan:
+    name: history-secret-scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Verify scanner and scan current public branch history
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          export LC_ALL=C
+          export GIT_CONFIG_NOSYSTEM=1
+          export GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_TERMINAL_PROMPT=0
+          export GIT_PAGER=cat
+          unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE GIT_REPLACE_REF_BASE
+          unset GIT_TRACE GIT_TRACE_SETUP GIT_TRACE_PACKET GIT_TRACE_PERFORMANCE GIT_TRACE2 GIT_TRACE2_EVENT
+          unset GITLEAKS_CONFIG GITLEAKS_CONFIG_TOML
+
+          readonly REMOTE_URL='https://github.com/Ajaluxan0211/Future_Path.git'
+          readonly MAIN_REF='refs/heads/main'
+          readonly FEATURE_REF='refs/heads/feature/codex-development'
+          readonly SCANNER_VERSION='8.30.1'
+          readonly ARCHIVE_NAME='gitleaks_8.30.1_linux_x64.tar.gz'
+          readonly ARCHIVE_SHA256='551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+          readonly REVISION_ARGS='--root --full-history --diff-merges=separate --no-ext-diff --no-textconv --text refs/heads/main refs/heads/feature/codex-development'
+          readonly CONFIG_SOURCE_COMMIT='83d9cd684c87d95d656c1458ef04895a7f1cbd8e'
+          readonly CONFIG_SOURCE_URL='https://raw.githubusercontent.com/gitleaks/gitleaks/83d9cd684c87d95d656c1458ef04895a7f1cbd8e/config/gitleaks.toml'
+          readonly CONFIG_SOURCE_SHA256='e163e53b9e7e8a8511e77271e2b323ed057759542a6d988258afe3a1fa329caf'
+          readonly CONFIG_EFFECTIVE_SHA256='9ad910b401b67eba450292914a458152b1d75b26d85e59964ef6992fe7dc9db5'
+          readonly CONFIG_CORRECTION_ID='global-boolean-null-whole-value-regex-v1'
+          readonly CONFIG_ID='full-official-v8.30.1-config;empty-ignore-directory;ignore-inline-allow;no-baseline;redact=100;report=json;finding-exit=3;timeout=600'
+          readonly SYNTHETIC_CONTROL_ID='allowlist-nonliteral-identity-projection-v2'
+          readonly FINDING_IDENTITY_POLICY='FuturePath-finding-identity-v1'
+          readonly ACKNOWLEDGMENT_POLICY_VERSION='FuturePath-exact-finding-acknowledgments-v1'
+          readonly ACKNOWLEDGMENT_POLICY_DIGEST='ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26'
+          readonly ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v3'
+          readonly ACKNOWLEDGMENT_JUSTIFICATION='Synthetic invalid password used only for a loopback negative-login check; request expects 401 and verifies authentication did not succeed.'
+          readonly ACKNOWLEDGMENT_REVIEW_REFERENCE='Stage 11.2D.14'
+          readonly FINDING_IDENTITY_LIMIT='20'
+
+          RESULT_STATUS='SCANNER_ERROR'
+          RESULT_EXIT=1
+          MAIN_SHA='UNAVAILABLE'
+          FEATURE_SHA='UNAVAILABLE'
+          REACHABLE_COUNT='UNAVAILABLE'
+          REFERENCE_FINGERPRINT='UNAVAILABLE'
+          CONFIG_SOURCE_ACTUAL='UNAVAILABLE'
+          CONFIG_EFFECTIVE_ACTUAL='UNAVAILABLE'
+          SCANNER_EXIT='UNAVAILABLE'
+          TOTAL_FINDINGS='UNAVAILABLE'
+          IDENTIFIED_FINDINGS='UNAVAILABLE'
+          ACKNOWLEDGED_FINDINGS='UNAVAILABLE'
+          UNRESOLVED_FINDINGS='UNAVAILABLE'
+          WITHHELD_IDENTITIES='UNAVAILABLE'
+          REVIEWED_CANDIDATE_COUNT='UNAVAILABLE'
+          SYNTHETIC_CONTROL_STATUS='NOT_RUN'
+          LITERAL_REGEX_STATUS='NOT_RUN'
+          IDENTITY_JSON='{"acknowledged":0,"identified":0,"identities":[],"reviewed_candidate_count":0,"total":0,"unresolved":0,"withheld":0}'
+          IDENTITY_VALID='not_run'
+          IDENTITY_SYNTHETIC_CONTROL_STATUS='NOT_RUN'
+          ACKNOWLEDGMENT_SYNTHETIC_CONTROL_STATUS='NOT_RUN'
+          ACKNOWLEDGMENT_POLICY_STATUS='NOT_RUN'
+          CLASSIFICATION_SYNTHETIC_CONTROL_STATUS='NOT_RUN'
+          SUMMARY_WRITE_STATUS='NOT_RUN'
+          IDENTITY_DIAGNOSTIC_PHASE='NOT_RUN'
+          IDENTITY_DIAGNOSTIC_CATEGORY='NONE'
+          IDENTITY_DIAGNOSTIC_EXIT='NOT_RUN'
+          IDENTITY_PARSER_EXIT='NOT_RUN'
+          IDENTITY_VALIDATOR_EXIT='NOT_RUN'
+          REPORT_EXISTS='NOT_TESTED'
+          REPORT_VALID='NOT_TESTED'
+          REFERENCE_STABILITY='NOT_TESTED'
+          CLEANUP_STATUS='NOT_CREATED'
+          SCAN_STARTED_AT='NOT_STARTED'
+          SCAN_COMPLETED_AT='NOT_COMPLETED'
+          workspace=''
+          CURRENT_CHECKPOINT='INITIALIZATION'
+          PRIMARY_FAILURE_CHECKPOINT=''
+          PRIMARY_FAILURE_CATEGORY=''
+          PRIMARY_FAILURE_EXIT=''
+          PRIMARY_FAILURE_LINE='UNAVAILABLE'
+          SECONDARY_FAILURE_CATEGORY=''
+          LAST_PROBE_LABEL='NOT_RUN'
+
+          set_checkpoint() {
+            local requested="$1"
+            case "$requested" in
+              INITIALIZATION|ENVIRONMENT_PREFLIGHT|REMOTE_REFERENCE_DISCOVERY|EVENT_VALIDATION|PRIVATE_WORKSPACE_CREATION|REPOSITORY_INITIALIZATION|REPOSITORY_FETCH|REACHABILITY_COMPLETENESS|ARCHIVE_DOWNLOAD|ARCHIVE_INTEGRITY|SCANNER_EXTRACTION|SCANNER_VERSION_VERIFICATION|CONFIG_DIRECTORY_CREATION|CONFIG_DOWNLOAD|CONFIG_SOURCE_INTEGRITY|CONFIG_TRANSFORMATION|CONFIG_EFFECTIVE_INTEGRITY|SYNTHETIC_FIXTURE_GENERATION|SYNTHETIC_REPOSITORY_CREATION|REFERENCE_FINGERPRINT|HISTORY_SCANNER_EXECUTION|REPORT_VALIDATION|FINDING_IDENTITY_PROJECTION|ACKNOWLEDGMENT_CONTROLS|FINAL_CLASSIFICATION_CONTROLS|REFERENCE_STABILITY|CLEANUP|SUMMARY_WRITING)
+                CURRENT_CHECKPOINT="$requested"
+                ;;
+              SYNTHETIC_PROBE_false-original|SYNTHETIC_PROBE_false-corrected|SYNTHETIC_PROBE_true-original|SYNTHETIC_PROBE_true-corrected|SYNTHETIC_PROBE_null-original|SYNTHETIC_PROBE_null-corrected|SYNTHETIC_PROBE_ordinary-original|SYNTHETIC_PROBE_ordinary-corrected|SYNTHETIC_PROBE_negative-corrected|SYNTHETIC_PROBE_literal-original|SYNTHETIC_PROBE_literal-corrected)
+                CURRENT_CHECKPOINT="$requested"
+                ;;
+              *)
+                CURRENT_CHECKPOINT='INITIALIZATION'
+                ;;
+            esac
+            printf 'CHECKPOINT|phase=%s|status=STARTED\n' "$CURRENT_CHECKPOINT"
+          }
+
+          complete_checkpoint() {
+            printf 'CHECKPOINT|phase=%s|status=PASS\n' "$CURRENT_CHECKPOINT"
+          }
+
+          set_primary_failure() {
+            local category="$1" status="$2" line="$3"
+            case "$category" in
+              INCOMPLETE_COVERAGE|STALE_REFERENCE|SCANNER_ERROR|SYNTHETIC_CONTROL_FAILED|UNEXPECTED_COMMAND_FAILURE|CLEANUP_FAILED|SUMMARY_WRITE_FAILED|IDENTITY_PARSER_EXECUTION_FAILURE|IDENTITY_PARSER_ARGUMENTS_INVALID|IDENTITY_REPORT_OR_INVENTORY_INVALID|IDENTITY_PARSER_INTERNAL_EXCEPTION|IDENTITY_JSON_VALIDATION_FAILURE|IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE|IDENTITY_OUTPUT_PERMISSION_FAILURE|IDENTITY_SYNTHETIC_CONTROL_FAILED|ACKNOWLEDGMENT_POLICY_INVALID|ACKNOWLEDGMENT_PROJECTION_INVALID|FINAL_CLASSIFICATION_CONTROL_FAILED) ;;
+              *) category='UNEXPECTED_COMMAND_FAILURE' ;;
+            esac
+            if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+              PRIMARY_FAILURE_CHECKPOINT="$CURRENT_CHECKPOINT"
+              PRIMARY_FAILURE_CATEGORY="$category"
+              if [[ "$status" =~ ^[0-9]+$ ]]; then PRIMARY_FAILURE_EXIT="$status"; else PRIMARY_FAILURE_EXIT='UNAVAILABLE'; fi
+              if [[ "$line" =~ ^[0-9]+$ ]]; then PRIMARY_FAILURE_LINE="$line"; else PRIMARY_FAILURE_LINE='UNAVAILABLE'; fi
+            fi
+          }
+
+          fail() {
+            RESULT_STATUS="$1"
+            RESULT_EXIT="$2"
+            set_primary_failure "$1" "$2" "${BASH_LINENO[0]:-UNAVAILABLE}"
+            exit "$RESULT_EXIT"
+          }
+
+          identity_failure() {
+            local category="$1" status="$2" phase="$3"
+            case "$category" in
+              IDENTITY_PARSER_EXECUTION_FAILURE|IDENTITY_PARSER_ARGUMENTS_INVALID|IDENTITY_REPORT_OR_INVENTORY_INVALID|IDENTITY_PARSER_INTERNAL_EXCEPTION|IDENTITY_JSON_VALIDATION_FAILURE|IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE|IDENTITY_OUTPUT_PERMISSION_FAILURE|IDENTITY_SYNTHETIC_CONTROL_FAILED|ACKNOWLEDGMENT_POLICY_INVALID|ACKNOWLEDGMENT_PROJECTION_INVALID) ;;
+              *) category='IDENTITY_PARSER_INTERNAL_EXCEPTION' ;;
+            esac
+            case "$phase" in EMPTY_REPORT|POSITIVE_REPORT|ACTUAL_REPORT|ACKNOWLEDGED_REPORT|MIXED_ACKNOWLEDGMENT_REPORT|WITHHELD_ACKNOWLEDGMENT_REPORT|DUPLICATE_ACKNOWLEDGMENT_REPORT|FINAL_CLASSIFICATION_CONTROLS|SETUP) ;; *) phase='NOT_RUN' ;; esac
+            if [[ "$phase" == ACTUAL_REPORT ]]; then IDENTITY_VALID='invalid'; else IDENTITY_VALID='not_run'; fi
+            IDENTITY_DIAGNOSTIC_PHASE="$phase"
+            IDENTITY_DIAGNOSTIC_CATEGORY="$category"
+            if [[ "$status" =~ ^[0-9]+$ ]]; then IDENTITY_DIAGNOSTIC_EXIT="$status"; else IDENTITY_DIAGNOSTIC_EXIT='UNAVAILABLE'; fi
+            set_primary_failure "$category" "$status" "${BASH_LINENO[0]:-UNAVAILABLE}"
+            RESULT_STATUS='SCANNER_ERROR'
+            RESULT_EXIT=1
+            exit 1
+          }
+
+          record_unexpected_failure() {
+            local status="$1" line="$2"
+            set_primary_failure 'UNEXPECTED_COMMAND_FAILURE' "$status" "$line"
+            RESULT_STATUS='SCANNER_ERROR'
+            RESULT_EXIT=1
+            exit 1
+          }
+
+          trap 'record_unexpected_failure "$?" "$LINENO"' ERR
+
+          coverage_is_complete() {
+            local main_sha="$1" feature_sha="$2" shallow="$3" missing="$4"
+            local replace_refs="$5" grafts="$6" alternates="$7" exact_refs="$8"
+            [[ "$main_sha" =~ ^[0-9a-f]{40}$ && "$feature_sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+            [[ "$shallow" == false && "$missing" == false ]] || return 1
+            [[ "$replace_refs" == false && "$grafts" == false && "$alternates" == false ]] || return 1
+            [[ "$exact_refs" == true ]]
+          }
+
+          references_are_stable() {
+            local before_main="$1" before_feature="$2" after_main="$3" after_feature="$4"
+            [[ "$before_main" =~ ^[0-9a-f]{40}$ && "$before_feature" =~ ^[0-9a-f]{40}$ ]] || return 1
+            [[ "$after_main" =~ ^[0-9a-f]{40}$ && "$after_feature" =~ ^[0-9a-f]{40}$ ]] || return 1
+            [[ "$before_main" == "$after_main" && "$before_feature" == "$after_feature" ]]
+          }
+
+          classify_scan_result() {
+            local report_state="$1" identity_state="$2" reference_state="$3" scan_exit="$4"
+            local total="$5" identified="$6" withheld="$7" acknowledged="$8" unresolved="$9"
+            local value
+            for value in "$total" "$identified" "$withheld" "$acknowledged" "$unresolved"; do
+              [[ "$value" =~ ^(0|[1-9][0-9]*)$ ]] || { printf '%s\n' 'SCANNER_ERROR'; return; }
+            done
+            [[ "$report_state" == valid && "$identity_state" == valid && "$reference_state" == PASS ]] || { printf '%s\n' 'SCANNER_ERROR'; return; }
+            (( identified + withheld == total && acknowledged + unresolved == total )) || { printf '%s\n' 'SCANNER_ERROR'; return; }
+            (( acknowledged <= identified && withheld <= unresolved )) || { printf '%s\n' 'SCANNER_ERROR'; return; }
+            if [[ "$scan_exit" == 0 && "$total" == 0 && "$identified" == 0 && "$withheld" == 0 && "$acknowledged" == 0 && "$unresolved" == 0 ]]; then
+              printf '%s\n' 'CLEAN'
+            elif [[ "$scan_exit" == 3 && "$total" =~ ^[1-9][0-9]*$ ]]; then
+              if [[ "$acknowledged" == "$total" && "$unresolved" == 0 && "$withheld" == 0 ]]; then
+                printf '%s\n' 'REVIEWED_FALSE_POSITIVES'
+              else
+                printf '%s\n' 'FINDINGS'
+              fi
+            else
+              printf '%s\n' 'SCANNER_ERROR'
+            fi
+          }
+
+          success_result_is_permitted() {
+            local result="$1" prior_exit="$2" cleanup="$3" summary="$4"
+            case "$result" in
+              CLEAN|REVIEWED_FALSE_POSITIVES)
+                [[ "$prior_exit" == 0 && "$cleanup" == PASS && "$summary" == PASS ]]
+                ;;
+              *) return 0 ;;
+            esac
+          }
+
+          run_final_classification_controls() {
+            local actual
+            CLASSIFICATION_SYNTHETIC_CONTROL_STATUS='FAIL'
+            actual="$(classify_scan_result valid valid PASS 0 0 0 0 0 0)"
+            [[ "$actual" == CLEAN ]] || return 1
+            actual="$(classify_scan_result valid valid PASS 3 2 2 0 2 0)"
+            [[ "$actual" == REVIEWED_FALSE_POSITIVES && "$actual" != CLEAN ]] || return 1
+            actual="$(classify_scan_result valid valid PASS 3 1 1 0 0 1)"
+            [[ "$actual" == FINDINGS ]] || return 1
+            [[ "$(classify_scan_result invalid valid PASS 3 2 2 0 2 0)" == SCANNER_ERROR ]] || return 1
+            [[ "$(classify_scan_result valid invalid PASS 3 2 2 0 2 0)" == SCANNER_ERROR ]] || return 1
+            [[ "$(classify_scan_result valid valid FAIL 3 2 2 0 2 0)" == SCANNER_ERROR ]] || return 1
+            [[ "$(classify_scan_result valid valid PASS 0 2 2 0 2 0)" == SCANNER_ERROR ]] || return 1
+            [[ "$(classify_scan_result valid valid PASS 2 2 2 0 2 0)" == SCANNER_ERROR ]] || return 1
+            [[ "$(classify_scan_result valid valid PASS 3 2 1 0 2 0)" == SCANNER_ERROR ]] || return 1
+            [[ "$(classify_scan_result valid valid PASS 3 2 2 0 2 1)" == SCANNER_ERROR ]] || return 1
+            success_result_is_permitted REVIEWED_FALSE_POSITIVES 0 PASS PASS || return 1
+            if success_result_is_permitted REVIEWED_FALSE_POSITIVES 0 FAIL PASS; then return 1; fi
+            if success_result_is_permitted REVIEWED_FALSE_POSITIVES 0 PASS FAIL; then return 1; fi
+            if success_result_is_permitted REVIEWED_FALSE_POSITIVES 3 PASS PASS; then return 1; fi
+            CLASSIFICATION_SYNTHETIC_CONTROL_STATUS='PASS'
+          }
+
+          run_synthetic_probe() {
+            local label="$1" config="$2" repository="$3" expected_exit="$4" expected_count="$5" expected_rule="$6"
+            local report="$workspace/synthetic-controls/${label}.json"
+            local stdout="$workspace/synthetic-controls/${label}.stdout"
+            local stderr="$workspace/synthetic-controls/${label}.stderr"
+            local actual_exit='UNAVAILABLE' actual_count='UNAVAILABLE' actual_rule='UNAVAILABLE'
+            local report_exists='false' report_valid='false' probe_category=''
+            local safe_label='UNEXPECTED' safe_expected_rule='UNEXPECTED'
+            case "$label" in
+              false-original|false-corrected|true-original|true-corrected|null-original|null-corrected|ordinary-original|ordinary-corrected|negative-corrected|literal-original|literal-corrected) safe_label="$label" ;;
+              *) probe_category='PROBE_LABEL_INVALID' ;;
+            esac
+            case "$expected_rule" in
+              '') safe_expected_rule='NONE' ;;
+              generic-api-key|aws-access-token) safe_expected_rule="$expected_rule" ;;
+              *) probe_category='PROBE_EXPECTATION_INVALID' ;;
+            esac
+            if [[ ! "$expected_exit" =~ ^(0|3)$ || ! "$expected_count" =~ ^(0|1)$ ]]; then
+              probe_category='PROBE_EXPECTATION_INVALID'
+            fi
+            LAST_PROBE_LABEL="$safe_label"
+            set_checkpoint "SYNTHETIC_PROBE_${safe_label}"
+            if [[ -n "$probe_category" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
+            if [[ -e "$report" || -L "$report" || -e "$stdout" || -L "$stdout" || -e "$stderr" || -L "$stderr" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_ARTIFACT_COLLISION|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if "$gitleaks" git \
+              --log-opts='--root --full-history --diff-merges=separate --no-ext-diff --no-textconv --text refs/heads/probe' \
+              --config="$config" \
+              --gitleaks-ignore-path="$empty_ignore_dir" \
+              --ignore-gitleaks-allow \
+              --redact=100 \
+              --exit-code=3 \
+              --report-format=json \
+              --report-path="$report" \
+              --timeout=60 \
+              --no-banner \
+              "$repository" >"$stdout" 2>"$stderr"; then
+              actual_exit=0
+            else
+              actual_exit="$?"
+            fi
+            if [[ -e "$report" || -L "$report" ]]; then report_exists='true'; fi
+            if [[ -L "$stdout" || ! -f "$stdout" || -L "$stderr" || ! -f "$stderr" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_OUTPUT_ACCESS_FAILED|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if [[ "$report_exists" != true || -L "$report" || ! -f "$report" ]]; then
+              if [[ "$actual_exit" == 126 || "$actual_exit" == 127 ]]; then
+                probe_category='PROBE_PROCESS_LAUNCH_FAILED'
+              else
+                probe_category='PROBE_REPORT_MISSING_OR_UNSAFE'
+              fi
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
+            if ! chmod 600 "$report"; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_ACCESS_FAILED|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if ! jq -e '
+              type == "array"
+              and all(.[]; type == "object" and (.RuleID | type == "string" and length > 0) and .Secret == "REDACTED")
+            ' "$report" >/dev/null 2>"$workspace/synthetic-controls/${label}.report-validation.stderr"; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_INVALID|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            report_valid='true'
+            if ! actual_count="$(jq -r 'length' "$report" 2>"$workspace/synthetic-controls/${label}.report-count.stderr")" || [[ ! "$actual_count" =~ ^[0-9]+$ ]]; then
+              actual_count='UNAVAILABLE'
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=PROBE_REPORT_COUNT_UNAVAILABLE|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule"
+              return 1
+            fi
+            if [[ "$actual_count" == 0 ]]; then
+              actual_rule='NONE'
+            elif [[ "$actual_count" == 1 ]]; then
+              local reported_rule
+              reported_rule="$(jq -r '.[0].RuleID' "$report" 2>"$workspace/synthetic-controls/${label}.rule.stderr")" || reported_rule='UNEXPECTED'
+              case "$reported_rule" in
+                generic-api-key|aws-access-token) actual_rule="$reported_rule" ;;
+                *) actual_rule='UNEXPECTED' ;;
+              esac
+            else
+              actual_rule='UNEXPECTED'
+            fi
+            if [[ "$actual_exit" != "$expected_exit" ]]; then
+              probe_category='PROBE_EXIT_CODE_MISMATCH'
+            elif [[ "$actual_count" != "$expected_count" ]]; then
+              probe_category='PROBE_FINDING_COUNT_MISMATCH'
+            elif [[ "$actual_rule" != "${expected_rule:-NONE}" ]]; then
+              probe_category='PROBE_RULE_MISMATCH'
+            fi
+            if [[ -n "$probe_category" ]]; then
+              printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|category=%s|status=FAIL\n' \
+                "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+                "$safe_expected_rule" "$actual_rule" "$probe_category"
+              return 1
+            fi
+            printf 'SYNTHETIC_PROBE|label=%s|expected_exit=%s|actual_exit=%s|report_exists=%s|report_valid=%s|expected_count=%s|actual_count=%s|expected_rule=%s|actual_rule=%s|status=PASS\n' \
+              "$safe_label" "$expected_exit" "$actual_exit" "$report_exists" "$report_valid" "$expected_count" "$actual_count" \
+              "$safe_expected_rule" "$actual_rule"
+            complete_checkpoint
+          }
+
+          reference_fingerprint() {
+            local repository="$1" main_ref="$2" main_sha="$3" feature_ref="$4" feature_sha="$5"
+            local revision_args="$6" scanner_version="$7" archive_sha="$8" source_commit="$9"
+            local source_sha="${10}" effective_sha="${11}" correction_id="${12}" config_id="${13}"
+            local inventory_file="${14}" synthetic_control_id="${15}" identity_policy="${16}"
+            local acknowledgment_policy_version="${17}" acknowledgment_policy_digest="${18}" acknowledgment_control_id="${19}"
+            {
+              printf 'format=FuturePath-history-scan-v4\n'
+              printf 'repository=%s\n' "$repository"
+              printf 'branch=%s|%s\n' "$main_ref" "$main_sha"
+              printf 'branch=%s|%s\n' "$feature_ref" "$feature_sha"
+              printf 'revision-arguments=%s\n' "$revision_args"
+              printf 'scanner-version=%s\n' "$scanner_version"
+              printf 'scanner-archive-sha256=%s\n' "$archive_sha"
+              printf 'official-config-source-commit=%s\n' "$source_commit"
+              printf 'official-config-source-sha256=%s\n' "$source_sha"
+              printf 'effective-config-sha256=%s\n' "$effective_sha"
+              printf 'configuration-correction=%s\n' "$correction_id"
+              printf 'configuration-identity=%s\n' "$config_id"
+              printf 'synthetic-control-identity=%s\n' "$synthetic_control_id"
+              printf 'finding-identity-policy=%s\n' "$identity_policy"
+              printf 'acknowledgment-policy-version=%s\n' "$acknowledgment_policy_version"
+              printf 'acknowledgment-policy-digest=%s\n' "$acknowledgment_policy_digest"
+              printf 'acknowledgment-control-identity=%s\n' "$acknowledgment_control_id"
+              LC_ALL=C sort -u -- "$inventory_file" | while IFS= read -r commit_sha; do
+                printf 'reachable-commit=%s\n' "$commit_sha"
+              done
+            } | sha256sum | awk '{print $1}'
+          }
+
+          read_remote_refs() {
+            local remote_output main_count feature_count
+            if ! remote_output="$(git ls-remote --heads "$REMOTE_URL" "$MAIN_REF" "$FEATURE_REF" 2>/dev/null)"; then
+              return 1
+            fi
+            main_count="$(printf '%s\n' "$remote_output" | awk -v ref="$MAIN_REF" '$2 == ref { count++ } END { print count + 0 }')"
+            feature_count="$(printf '%s\n' "$remote_output" | awk -v ref="$FEATURE_REF" '$2 == ref { count++ } END { print count + 0 }')"
+            [[ "$main_count" == 1 && "$feature_count" == 1 ]] || return 1
+            MAIN_SHA="$(printf '%s\n' "$remote_output" | awk -v ref="$MAIN_REF" '$2 == ref { print $1 }')"
+            FEATURE_SHA="$(printf '%s\n' "$remote_output" | awk -v ref="$FEATURE_REF" '$2 == ref { print $1 }')"
+            [[ "$MAIN_SHA" =~ ^[0-9a-f]{40}$ && "$FEATURE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          }
+
+          write_summary() {
+            [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || return 1
+            {
+              printf '# Git history secret scan\n\n'
+              printf -- '- Result: `%s`\n' "$RESULT_STATUS"
+              printf -- '- Diagnostic checkpoint: `%s`\n' "${PRIMARY_FAILURE_CHECKPOINT:-NONE}"
+              printf -- '- Diagnostic category: `%s`\n' "${PRIMARY_FAILURE_CATEGORY:-NONE}"
+              printf -- '- Diagnostic exit status: `%s`\n' "${PRIMARY_FAILURE_EXIT:-NONE}"
+              printf -- '- Diagnostic script line: `%s`\n' "$PRIMARY_FAILURE_LINE"
+              printf -- '- Secondary diagnostic category: `%s`\n' "${SECONDARY_FAILURE_CATEGORY:-NONE}"
+              printf -- '- Scanner: Gitleaks `%s`\n' "$SCANNER_VERSION"
+              printf -- '- Official Linux archive SHA-256: `%s`\n' "$ARCHIVE_SHA256"
+              printf -- '- Official configuration source commit: `%s`\n' "$CONFIG_SOURCE_COMMIT"
+              printf -- '- Official configuration source SHA-256: `%s`\n' "$CONFIG_SOURCE_ACTUAL"
+              printf -- '- Effective corrected configuration SHA-256: `%s`\n' "$CONFIG_EFFECTIVE_ACTUAL"
+              printf -- '- Configuration correction: `%s`\n' "$CONFIG_CORRECTION_ID"
+              printf -- '- Synthetic runtime controls: `%s` (`%s`)\n' "$SYNTHETIC_CONTROL_STATUS" "$SYNTHETIC_CONTROL_ID"
+              printf -- '- Exact literal regex semantics: `%s` (scanner-level detection of short literals is not claimed)\n' "$LITERAL_REGEX_STATUS"
+              printf -- '- Finding identity policy: `%s`\n' "$FINDING_IDENTITY_POLICY"
+              printf -- '- Acknowledgment policy: `%s`\n' "$ACKNOWLEDGMENT_POLICY_VERSION"
+              printf -- '- Acknowledgment policy digest: `%s`\n' "$ACKNOWLEDGMENT_POLICY_DIGEST"
+              printf -- '- Acknowledgment policy validation: `%s`\n' "$ACKNOWLEDGMENT_POLICY_STATUS"
+              printf -- '- Acknowledgment synthetic controls: `%s` (`%s`)\n' "$ACKNOWLEDGMENT_SYNTHETIC_CONTROL_STATUS" "$ACKNOWLEDGMENT_CONTROL_ID"
+              printf -- '- Final classification controls: `%s`\n' "$CLASSIFICATION_SYNTHETIC_CONTROL_STATUS"
+              printf -- '- Scope: reachable Git commit history from `%s` and `%s`\n' "$MAIN_REF" "$FEATURE_REF"
+              printf -- '- Main SHA: `%s`\n' "$MAIN_SHA"
+              printf -- '- Feature SHA: `%s`\n' "$FEATURE_SHA"
+              printf -- '- Reachable commit count: `%s`\n' "$REACHABLE_COUNT"
+              printf -- '- Fingerprint format: `FuturePath-history-scan-v4`\n'
+              printf -- '- Reference fingerprint: `%s`\n' "$REFERENCE_FINGERPRINT"
+              printf -- '- Scan exit status: `%s`\n' "$SCANNER_EXIT"
+              printf -- '- Total finding count: `%s`\n' "$TOTAL_FINDINGS"
+              printf -- '- Identified finding count: `%s`\n' "$IDENTIFIED_FINDINGS"
+              printf -- '- Withheld identity count: `%s`\n' "$WITHHELD_IDENTITIES"
+              printf -- '- Acknowledged false-positive count: `%s`\n' "$ACKNOWLEDGED_FINDINGS"
+              printf -- '- Unresolved finding count: `%s`\n' "$UNRESOLVED_FINDINGS"
+              printf -- '- Previously reviewed candidate count: `%s`\n' "$REVIEWED_CANDIDATE_COUNT"
+              printf -- '- Identity projection validation: `%s`\n' "$IDENTITY_VALID"
+              printf -- '- Synthetic identity projection control: `%s`\n' "$IDENTITY_SYNTHETIC_CONTROL_STATUS"
+              printf -- '- Identity parser exit status: `%s`\n' "$IDENTITY_PARSER_EXIT"
+              printf -- '- Identity validator exit status: `%s`\n' "$IDENTITY_VALIDATOR_EXIT"
+              printf '\n## Sanitized finding identities and acknowledgment dispositions\n\n'
+              printf 'At most %s identities are published; withheld identities always remain unresolved and blocking.\n\n' "$FINDING_IDENTITY_LIMIT"
+              if [[ "$IDENTITY_JSON" != UNAVAILABLE ]]; then
+                if ! jq -r '.identities[] | "- rule=`\(.rule)`; path=`\(.path)`; commit=`\(.commit)`; lines=\(.start)-\(.end); columns=\(if .start_column == null then "unavailable" else "\(.start_column)-\(.end_column)" end); source-tree=\(.source_tree); blob=`\(.blob)`; identity=`\(.identity)`; disposition=`\(.disposition)`; acknowledged=\(.acknowledged); reviewed-candidate=\(.reviewed_candidate); review=`\(.review_reference // "none")" + (if .acknowledged then "; justification=\(.justification)" else "" end)' <<<"$IDENTITY_JSON"; then
+                  return 1
+                fi
+              fi
+              printf -- '- Report exists: `%s`\n' "$REPORT_EXISTS"
+              printf -- '- Report validation: `%s`\n' "$REPORT_VALID"
+              printf -- '- Reference stability: `%s`\n' "$REFERENCE_STABILITY"
+              printf -- '- Scan started (UTC): `%s`\n' "$SCAN_STARTED_AT"
+              printf -- '- Scan completed (UTC): `%s`\n' "$SCAN_COMPLETED_AT"
+              printf -- '- Cleanup: `%s`\n' "$CLEANUP_STATUS"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+
+          finalize() {
+            local prior_exit="$?"
+            trap - ERR EXIT
+            set +e
+            set_checkpoint 'CLEANUP'
+            if [[ -n "$workspace" ]]; then
+              case "$workspace" in
+                "${RUNNER_TEMP%/}"/futurepath-history-scan.*) ;;
+                *) CLEANUP_STATUS='FAIL'; RESULT_STATUS='SCANNER_ERROR'; RESULT_EXIT=1 ;;
+              esac
+              if [[ "$CLEANUP_STATUS" != FAIL ]]; then
+                if [[ -L "$workspace" || ! -d "$workspace" ]]; then
+                  CLEANUP_STATUS='FAIL'
+                  RESULT_STATUS='SCANNER_ERROR'
+                  RESULT_EXIT=1
+                elif rm -rf -- "$workspace" && [[ ! -e "$workspace" && ! -L "$workspace" ]]; then
+                  CLEANUP_STATUS='PASS'
+                else
+                  CLEANUP_STATUS='FAIL'
+                  RESULT_STATUS='SCANNER_ERROR'
+                  RESULT_EXIT=1
+                fi
+              fi
+            fi
+            if [[ "$CLEANUP_STATUS" == FAIL ]]; then
+              if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+                set_primary_failure 'CLEANUP_FAILED' 1 'UNAVAILABLE'
+              elif [[ -z "$SECONDARY_FAILURE_CATEGORY" ]]; then
+                SECONDARY_FAILURE_CATEGORY='CLEANUP_FAILED'
+              fi
+            elif [[ -n "$workspace" ]]; then
+              complete_checkpoint
+            else
+              printf 'CHECKPOINT|phase=CLEANUP|status=NOT_REQUIRED\n'
+            fi
+            if ! success_result_is_permitted "$RESULT_STATUS" "$prior_exit" "$CLEANUP_STATUS" PASS; then
+              RESULT_STATUS='SCANNER_ERROR'
+              RESULT_EXIT=1
+              if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then set_primary_failure 'UNEXPECTED_COMMAND_FAILURE' 1 'UNAVAILABLE'; fi
+            fi
+            set_checkpoint 'SUMMARY_WRITING'
+            if ! write_summary; then
+              SUMMARY_WRITE_STATUS='FAIL'
+              RESULT_STATUS='SCANNER_ERROR'
+              RESULT_EXIT=1
+              if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then
+                set_primary_failure 'SUMMARY_WRITE_FAILED' 1 'UNAVAILABLE'
+              elif [[ -z "$SECONDARY_FAILURE_CATEGORY" ]]; then
+                SECONDARY_FAILURE_CATEGORY='SUMMARY_WRITE_FAILED'
+              fi
+              printf 'DIAGNOSTIC|checkpoint=SUMMARY_WRITING|category=SUMMARY_WRITE_FAILED|exit_status=1|line=UNAVAILABLE\n'
+            else
+              SUMMARY_WRITE_STATUS='PASS'
+              complete_checkpoint
+            fi
+            if ! success_result_is_permitted "$RESULT_STATUS" "$prior_exit" "$CLEANUP_STATUS" "$SUMMARY_WRITE_STATUS"; then
+              RESULT_STATUS='SCANNER_ERROR'
+              RESULT_EXIT=1
+              if [[ -z "$PRIMARY_FAILURE_CATEGORY" ]]; then set_primary_failure 'UNEXPECTED_COMMAND_FAILURE' 1 'UNAVAILABLE'; fi
+            fi
+            if [[ -n "$PRIMARY_FAILURE_CATEGORY" ]]; then
+              printf 'DIAGNOSTIC|checkpoint=%s|category=%s|exit_status=%s|line=%s|probe=%s|identity_phase=%s|identity_category=%s|identity_exit=%s\n' \
+                "$PRIMARY_FAILURE_CHECKPOINT" "$PRIMARY_FAILURE_CATEGORY" "$PRIMARY_FAILURE_EXIT" "$PRIMARY_FAILURE_LINE" \
+                "${LAST_PROBE_LABEL:-NOT_RUN}" "$IDENTITY_DIAGNOSTIC_PHASE" "$IDENTITY_DIAGNOSTIC_CATEGORY" "$IDENTITY_DIAGNOSTIC_EXIT"
+            fi
+            if [[ -n "$SECONDARY_FAILURE_CATEGORY" ]]; then
+              printf 'DIAGNOSTIC|checkpoint=FINALIZATION|category=%s|primary_category=%s\n' \
+                "$SECONDARY_FAILURE_CATEGORY" "${PRIMARY_FAILURE_CATEGORY:-NONE}"
+            fi
+            printf 'history-secret-scan result=%s exit=%s references=%s cleanup=%s\n' \
+              "$RESULT_STATUS" "$RESULT_EXIT" "$REFERENCE_STABILITY" "$CLEANUP_STATUS"
+            exit "$RESULT_EXIT"
+          }
+          trap finalize EXIT
+
+          set_checkpoint 'ENVIRONMENT_PREFLIGHT'
+          if [[ -z "${RUNNER_TEMP:-}" || -z "${GITHUB_EVENT_NAME:-}" || -z "${GITHUB_EVENT_PATH:-}" ]]; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          complete_checkpoint
+          set_checkpoint 'REMOTE_REFERENCE_DISCOVERY'
+          if ! read_remote_refs; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          START_MAIN_SHA="$MAIN_SHA"
+          START_FEATURE_SHA="$FEATURE_SHA"
+          complete_checkpoint
+
+          set_checkpoint 'EVENT_VALIDATION'
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              if ! pr_fields="$(jq -er '[.pull_request.head.ref, .pull_request.head.repo.full_name, .pull_request.head.sha, .pull_request.base.ref, .pull_request.base.repo.full_name] | if all(.[]; type == "string") then @tsv else error("invalid event fields") end' "$GITHUB_EVENT_PATH" 2>/dev/null)"; then
+                fail INCOMPLETE_COVERAGE 4
+              fi
+              IFS=$'\t' read -r pr_head_ref pr_head_repo pr_head_sha pr_base_ref pr_base_repo <<< "$pr_fields"
+              if [[ "$pr_head_ref" != 'feature/codex-development' || "$pr_head_repo" != 'Ajaluxan0211/Future_Path' || "$pr_base_ref" != 'main' || "$pr_base_repo" != 'Ajaluxan0211/Future_Path' || ! "$pr_head_sha" =~ ^[0-9a-f]{40}$ || "$pr_head_sha" != "$START_FEATURE_SHA" ]]; then
+                REFERENCE_STABILITY='FAIL'
+                fail STALE_REFERENCE 5
+              fi
+              ;;
+            push)
+              if [[ "$GITHUB_REF" == "$MAIN_REF" ]]; then
+                [[ "$GITHUB_SHA" == "$START_MAIN_SHA" ]] || { REFERENCE_STABILITY='FAIL'; fail STALE_REFERENCE 5; }
+              elif [[ "$GITHUB_REF" == "$FEATURE_REF" ]]; then
+                [[ "$GITHUB_SHA" == "$START_FEATURE_SHA" ]] || { REFERENCE_STABILITY='FAIL'; fail STALE_REFERENCE 5; }
+              else
+                fail INCOMPLETE_COVERAGE 4
+              fi
+              ;;
+            workflow_dispatch)
+              case "$GITHUB_REF" in
+                "$MAIN_REF"|"$FEATURE_REF") ;;
+                *) fail INCOMPLETE_COVERAGE 4 ;;
+              esac
+              ;;
+            *) fail INCOMPLETE_COVERAGE 4 ;;
+          esac
+          complete_checkpoint
+
+          set_checkpoint 'PRIVATE_WORKSPACE_CREATION'
+          if ! workspace="$(mktemp -d "${RUNNER_TEMP%/}/futurepath-history-scan.XXXXXX")"; then
+            fail SCANNER_ERROR 1
+          fi
+          case "$workspace" in
+            "${RUNNER_TEMP%/}"/futurepath-history-scan.*) ;;
+            *) fail SCANNER_ERROR 1 ;;
+          esac
+          if [[ -L "$workspace" || ! -d "$workspace" ]] || ! chmod 700 "$workspace"; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+
+          template_dir="$workspace/empty-template"
+          scan_repo="$workspace/repository"
+          bin_dir="$workspace/bin"
+          archive="$workspace/$ARCHIVE_NAME"
+          report_file="$workspace/gitleaks-report.json"
+          inventory_file="$workspace/reachable-commits.txt"
+          set_checkpoint 'REPOSITORY_INITIALIZATION'
+          mkdir -m 700 "$template_dir" "$bin_dir"
+
+          if ! git init --quiet --initial-branch=scan-empty --template="$template_dir" "$scan_repo" >"$workspace/git-init.log" 2>&1; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          complete_checkpoint
+          set_checkpoint 'REPOSITORY_FETCH'
+          if ! git -C "$scan_repo" fetch --no-tags --no-recurse-submodules "$REMOTE_URL" \
+            "+$MAIN_REF:$MAIN_REF" "+$FEATURE_REF:$FEATURE_REF" >"$workspace/git-fetch.log" 2>&1; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          complete_checkpoint
+
+          set_checkpoint 'REACHABILITY_COMPLETENESS'
+          if ! FETCHED_MAIN_SHA="$(git -C "$scan_repo" rev-parse --verify "${MAIN_REF}^{commit}" 2>/dev/null)" || \
+             ! FETCHED_FEATURE_SHA="$(git -C "$scan_repo" rev-parse --verify "${FEATURE_REF}^{commit}" 2>/dev/null)"; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if [[ "$FETCHED_MAIN_SHA" != "$START_MAIN_SHA" || "$FETCHED_FEATURE_SHA" != "$START_FEATURE_SHA" ]]; then
+            REFERENCE_STABILITY='FAIL'
+            fail STALE_REFERENCE 5
+          fi
+          if [[ "$(git -C "$scan_repo" rev-parse --is-shallow-repository 2>/dev/null)" != false ]]; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+
+          expected_refs="$(printf '%s\n%s\n' "$MAIN_REF" "$FEATURE_REF" | sort)"
+          actual_refs="$(git -C "$scan_repo" for-each-ref --format='%(refname)' | sort)"
+          [[ "$expected_refs" == "$actual_refs" ]] || fail INCOMPLETE_COVERAGE 4
+          replace_refs="$(git -C "$scan_repo" for-each-ref --format='%(refname)' refs/replace)"
+          [[ -z "$replace_refs" ]] || fail INCOMPLETE_COVERAGE 4
+          [[ ! -e "$scan_repo/.git/info/grafts" ]] || fail INCOMPLETE_COVERAGE 4
+          [[ ! -e "$scan_repo/.git/objects/info/alternates" ]] || fail INCOMPLETE_COVERAGE 4
+          if ! git -C "$scan_repo" fsck --full --connectivity-only --no-reflogs --no-progress "$MAIN_REF" "$FEATURE_REF" >"$workspace/git-fsck.log" 2>&1; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if ! git -C "$scan_repo" rev-list --objects --missing=print "$MAIN_REF" "$FEATURE_REF" 2>"$workspace/rev-list-missing.log" | awk '/^\?/ { missing = 1 } END { exit missing }' >/dev/null 2>&1; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if ! git -C "$scan_repo" rev-list "$MAIN_REF" "$FEATURE_REF" | sort -u > "$inventory_file"; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if ! awk 'NF && $0 !~ /^[0-9a-f]{40}$/ { invalid = 1 } END { if (NR == 0 || invalid) exit 1 }' "$inventory_file"; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          REACHABLE_COUNT="$(awk 'END { print NR + 0 }' "$inventory_file")"
+          if ! coverage_is_complete "$START_MAIN_SHA" "$START_FEATURE_SHA" false false false false false true; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          complete_checkpoint
+
+          set_checkpoint 'ARCHIVE_DOWNLOAD'
+          SCANNER_STATUS='NOT_VERIFIED'
+          archive_url="https://github.com/gitleaks/gitleaks/releases/download/v${SCANNER_VERSION}/${ARCHIVE_NAME}"
+          if ! curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
+            --output "$archive" "$archive_url" >"$workspace/download.stdout" 2>"$workspace/download.stderr"; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'ARCHIVE_INTEGRITY'
+          if ! ACTUAL_ARCHIVE_SHA256="$(sha256sum "$archive" | awk '{print $1}')" || [[ "$ACTUAL_ARCHIVE_SHA256" != "$ARCHIVE_SHA256" ]]; then
+            fail SCANNER_ERROR 1
+          fi
+          if ! tar -tzf "$archive" >"$workspace/archive-members.txt" 2>"$workspace/archive-check.log" || ! grep -Fxq 'gitleaks' "$workspace/archive-members.txt"; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'SCANNER_EXTRACTION'
+          if ! tar -xzf "$archive" -C "$bin_dir" gitleaks >"$workspace/archive-extract.log" 2>&1; then
+            fail SCANNER_ERROR 1
+          fi
+          gitleaks="$bin_dir/gitleaks"
+          if [[ -L "$gitleaks" || ! -f "$gitleaks" || ! -x "$gitleaks" ]]; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'SCANNER_VERSION_VERIFICATION'
+          if ! version_output="$("$gitleaks" version 2>"$workspace/version.stderr")"; then
+            fail SCANNER_ERROR 1
+          fi
+          case "$version_output" in
+            "$SCANNER_VERSION"|"v$SCANNER_VERSION"|"gitleaks version $SCANNER_VERSION") ;;
+            *) fail SCANNER_ERROR 1 ;;
+          esac
+          SCANNER_STATUS='VERIFIED'
+          complete_checkpoint
+
+          config_source_file="$workspace/gitleaks-v8.30.1-default-source.toml"
+          config_file="$workspace/gitleaks-v8.30.1-effective.toml"
+          empty_ignore_dir="$workspace/empty-ignore"
+          set_checkpoint 'CONFIG_DIRECTORY_CREATION'
+          mkdir -m 700 "$empty_ignore_dir"
+          complete_checkpoint
+          set_checkpoint 'CONFIG_DOWNLOAD'
+          if ! curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
+            --output "$config_source_file" "$CONFIG_SOURCE_URL" >"$workspace/config-download.stdout" 2>"$workspace/config-download.stderr"; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_SOURCE_INTEGRITY'
+          if ! CONFIG_SOURCE_ACTUAL="$(sha256sum "$config_source_file" | awk '{print $1}')" || [[ "$CONFIG_SOURCE_ACTUAL" != "$CONFIG_SOURCE_SHA256" ]]; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_TRANSFORMATION'
+          if ! python3 - "$config_source_file" "$config_file" <<'PY'
+          from pathlib import Path
+          import sys
+
+          source_path = Path(sys.argv[1])
+          output_path = Path(sys.argv[2])
+          source = source_path.read_bytes()
+          old = b"(?i)^true|false|null$"
+          corrected = b"(?i)^(?:true|false|null)$"
+          if source.count(old) != 1 or source.count(corrected) != 0:
+              raise SystemExit(1)
+          allowlist_start = source.find(b"[allowlist]")
+          rules_start = source.find(b"[[rules]]", allowlist_start + len(b"[allowlist]")) if allowlist_start >= 0 else -1
+          if allowlist_start < 0 or rules_start < 0 or source[allowlist_start:rules_start].count(old) != 1:
+              raise SystemExit(1)
+          output = source.replace(old, corrected, 1)
+          if output.count(old) != 0 or output.count(corrected) != 1:
+              raise SystemExit(1)
+          output_path.write_bytes(output)
+          PY
+          then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+          set_checkpoint 'CONFIG_EFFECTIVE_INTEGRITY'
+          if ! CONFIG_EFFECTIVE_ACTUAL="$(sha256sum "$config_file" | awk '{print $1}')" || [[ "$CONFIG_EFFECTIVE_ACTUAL" != "$CONFIG_EFFECTIVE_SHA256" ]]; then
+            fail SCANNER_ERROR 1
+          fi
+          complete_checkpoint
+
+          control_root="$workspace/synthetic-controls"
+          fixture_root="$control_root/fixtures"
+          set_checkpoint 'SYNTHETIC_FIXTURE_GENERATION'
+          mkdir -m 700 "$control_root" "$fixture_root"
+          if ! python3 - "$fixture_root" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          root = Path(sys.argv[1])
+          def chars(values):
+              return "".join(chr(value) for value in values)
+
+          prefix = chars([65, 75, 73, 65])
+          ordinary_body = chars(list(range(66, 82)))
+          false_value = chars([50, 66, 51, 67, 52, 68, 53, 69]) + chars([102, 97, 108, 115, 101]) + chars([54, 71, 55, 72, 56, 73, 57, 74])
+          true_value = chars([116, 114, 117, 101]) + chars([50, 66, 51, 67, 52, 68, 53, 69, 54, 71, 55, 72, 56, 73, 57, 74])
+          null_value = chars([50, 66, 51, 67, 52, 68, 53, 69, 54, 71, 55, 72, 56, 73, 57, 74]) + chars([110, 117, 108, 108])
+          exact_values = [chars([116, 114, 117, 101]), chars([102, 97, 108, 115, 101]), chars([110, 117, 108, 108])]
+          corrected = re.compile(r"(?i)^(?:true|false|null)$")
+          if not all(corrected.fullmatch(value) for value in exact_values):
+              raise SystemExit(1)
+          if any(corrected.fullmatch(value) for value in (true_value, false_value, null_value)):
+              raise SystemExit(1)
+
+          fixtures = {
+              "false-substring": f'api_key = "{false_value}"\n',
+              "true-prefix": f'api_key = "{true_value}"\n',
+              "null-suffix": f'api_key = "{null_value}"\n',
+              "ordinary-positive": f'aws_access_key_id = "{prefix}{ordinary_body}"\n',
+              "negative": "Public catalog fixture for scanner control.\n",
+              "literal-values": "api_key = \"true\"\napi_key = \"false\"\napi_key = \"null\"\n",
+          }
+          for name, content in fixtures.items():
+              (root / f"{name}.txt").write_bytes(content.encode("ascii"))
+          PY
+          then
+            SYNTHETIC_CONTROL_STATUS='FAIL'
+            fail SYNTHETIC_CONTROL_FAILED 1
+          fi
+          LITERAL_REGEX_STATUS='PASS'
+          complete_checkpoint
+
+          set_checkpoint 'SYNTHETIC_REPOSITORY_CREATION'
+          create_probe_repo() {
+            local name="$1" repository="$control_root/repo-$1"
+            mkdir -m 700 "$repository" || return 1
+            if ! git init --quiet --initial-branch=probe --template="$template_dir" "$repository" >"$control_root/${name}.git-init.stdout" 2>"$control_root/${name}.git-init.stderr"; then
+              return 1
+            fi
+            git -C "$repository" config user.name 'FuturePath synthetic scanner control' || return 1
+            git -C "$repository" config user.email 'ci-scanner-control@example.invalid' || return 1
+            cp -- "$fixture_root/${name}.txt" "$repository/control.txt" || return 1
+            git -C "$repository" add -- control.txt || return 1
+            git -C "$repository" commit --quiet -m 'synthetic scanner control' >"$control_root/${name}.commit.stdout" 2>"$control_root/${name}.commit.stderr" || return 1
+          }
+
+          for control_name in false-substring true-prefix null-suffix ordinary-positive negative literal-values; do
+            if ! create_probe_repo "$control_name"; then
+              SYNTHETIC_CONTROL_STATUS='FAIL'
+              fail SYNTHETIC_CONTROL_FAILED 1
+            fi
+          done
+          complete_checkpoint
+
+          if ! run_synthetic_probe false-original "$config_source_file" "$control_root/repo-false-substring" 0 0 '' || \
+             ! run_synthetic_probe false-corrected "$config_file" "$control_root/repo-false-substring" 3 1 generic-api-key || \
+             ! run_synthetic_probe true-original "$config_source_file" "$control_root/repo-true-prefix" 0 0 '' || \
+             ! run_synthetic_probe true-corrected "$config_file" "$control_root/repo-true-prefix" 3 1 generic-api-key || \
+             ! run_synthetic_probe null-original "$config_source_file" "$control_root/repo-null-suffix" 0 0 '' || \
+             ! run_synthetic_probe null-corrected "$config_file" "$control_root/repo-null-suffix" 3 1 generic-api-key || \
+             ! run_synthetic_probe ordinary-original "$config_source_file" "$control_root/repo-ordinary-positive" 3 1 aws-access-token || \
+             ! run_synthetic_probe ordinary-corrected "$config_file" "$control_root/repo-ordinary-positive" 3 1 aws-access-token || \
+             ! run_synthetic_probe negative-corrected "$config_file" "$control_root/repo-negative" 0 0 '' || \
+             ! run_synthetic_probe literal-original "$config_source_file" "$control_root/repo-literal-values" 0 0 '' || \
+             ! run_synthetic_probe literal-corrected "$config_file" "$control_root/repo-literal-values" 0 0 ''; then
+            SYNTHETIC_CONTROL_STATUS='FAIL'
+            fail SYNTHETIC_CONTROL_FAILED 1
+          fi
+          SYNTHETIC_CONTROL_STATUS='PASS'
+          LAST_PROBE_LABEL=''
+
+          set_checkpoint 'REFERENCE_FINGERPRINT'
+          if ! REFERENCE_FINGERPRINT="$(reference_fingerprint 'Ajaluxan0211/Future_Path' "$MAIN_REF" "$START_MAIN_SHA" "$FEATURE_REF" "$START_FEATURE_SHA" "$REVISION_ARGS" "$SCANNER_VERSION" "$ARCHIVE_SHA256" "$CONFIG_SOURCE_COMMIT" "$CONFIG_SOURCE_ACTUAL" "$CONFIG_EFFECTIVE_ACTUAL" "$CONFIG_CORRECTION_ID" "$CONFIG_ID" "$inventory_file" "$SYNTHETIC_CONTROL_ID" "$FINDING_IDENTITY_POLICY" "$ACKNOWLEDGMENT_POLICY_VERSION" "$ACKNOWLEDGMENT_POLICY_DIGEST" "$ACKNOWLEDGMENT_CONTROL_ID")"; then
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          [[ "$REFERENCE_FINGERPRINT" =~ ^[0-9a-f]{64}$ ]] || fail INCOMPLETE_COVERAGE 4
+          complete_checkpoint
+
+          set_checkpoint 'HISTORY_SCANNER_EXECUTION'
+          SCAN_STARTED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          if "$gitleaks" git \
+            --log-opts="$REVISION_ARGS" \
+            --config="$config_file" \
+            --gitleaks-ignore-path="$empty_ignore_dir" \
+            --ignore-gitleaks-allow \
+            --redact=100 \
+            --exit-code=3 \
+            --report-format=json \
+            --report-path="$report_file" \
+            --timeout=600 \
+            --no-banner \
+            "$scan_repo" >"$workspace/scanner.stdout" 2>"$workspace/scanner.stderr"; then
+            SCANNER_EXIT=0
+          else
+            SCANNER_EXIT="$?"
+          fi
+          SCAN_COMPLETED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          complete_checkpoint
+
+          set_checkpoint 'REPORT_VALIDATION'
+          REPORT_EXISTS='false'
+          if [[ -e "$report_file" || -L "$report_file" ]]; then
+            REPORT_EXISTS='true'
+            if [[ -L "$report_file" || ! -f "$report_file" ]] || ! chmod 600 "$report_file"; then
+              fail SCANNER_ERROR 1
+            fi
+          fi
+          REPORT_VALID='invalid'
+          if [[ -f "$report_file" && ! -L "$report_file" ]] && jq -e '
+            if type != "array" then false
+            else all(.[];
+              type == "object"
+              and (.RuleID | type == "string" and length > 0)
+              and (.Fingerprint | type == "string" and length > 0)
+              and (.Secret | type == "string" and . == "REDACTED")
+            ) end
+          ' "$report_file" >/dev/null 2>"$workspace/report-validation.stderr"; then
+            TOTAL_FINDINGS="$(jq -r 'length' "$report_file")"
+            UNRESOLVED_FINDINGS="$TOTAL_FINDINGS"
+            REPORT_VALID='valid'
+            complete_checkpoint
+            set_checkpoint 'FINDING_IDENTITY_PROJECTION'
+            identity_parser_file="$workspace/finding-identity-parser.py"
+            identity_validator_file="$workspace/finding-identity-validator.jq"
+            identity_json_file="$workspace/finding-identities.json"
+            if cat > "$identity_parser_file" 2>"$workspace/identity-parser-source.stderr" <<'PY'
+          # CI_FINDING_IDENTITY_PARSER_BEGIN
+          import hashlib
+          import json
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          POLICY = "FuturePath-finding-identity-v1"
+          MAX_REPORT_BYTES = 16 * 1024 * 1024
+          MAX_INVENTORY_BYTES = 64 * 1024 * 1024
+          MAX_PROCESSED_FINDINGS = 1000
+          REVIEWED_RULE = "generic-api-key"
+          REVIEWED_PATH = "backend/scripts/stage9-agency-verification.mjs"
+          REVIEWED_COMMIT = "ce297768f4ec97b2daf2ca40ff9ddc14e709536e"
+          REVIEWED_LINE = 758
+          REVIEWED_BLOB = "e63c4d26bf029bca063210c6e9561ae9dd013c24"
+          ACKNOWLEDGMENT_POLICY_VERSION = "FuturePath-exact-finding-acknowledgments-v1"
+          ACKNOWLEDGMENT_POLICY_DIGEST = "ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26"
+          ACKNOWLEDGMENT_CONTROL_ID = "exact-finding-acknowledgments-v3"
+          ACKNOWLEDGMENT_JUSTIFICATION = (
+              "Synthetic invalid password used only for a loopback negative-login check; "
+              "request expects 401 and verifies authentication did not succeed."
+          )
+          ACKNOWLEDGMENT_REVIEW_REFERENCE = "Stage 11.2D.14"
+          ACKNOWLEDGMENT_EXPECTED_IDENTITIES = frozenset({
+              "4072e03f8dd29fda7565726ac072ab01080715f671313296be9dfacedb5ff286",
+              "88526a43711de3cab5cc44ec90f30db797823c75bd698a072cfdccb29ea3a7bc",
+          })
+          ACKNOWLEDGMENT_IDENTITY_FIELDS = (
+              "format", "rule", "path", "commit", "start_line", "end_line",
+              "start_column", "end_column", "source_tree", "source_blob",
+          )
+          ACKNOWLEDGMENT_ENTRY_FIELDS = frozenset({
+              *ACKNOWLEDGMENT_IDENTITY_FIELDS, "identity", "justification", "review_reference",
+          })
+          ACKNOWLEDGMENT_ENTRIES = (
+              {
+                  "format": POLICY,
+                  "rule": "generic-api-key",
+                  "path": "backend/scripts/stage9-agency-verification.mjs",
+                  "commit": "3106a86e71b9fc9456067f82bed1b1d7bd838841",
+                  "start_line": 758,
+                  "end_line": 758,
+                  "start_column": 12,
+                  "end_column": 46,
+                  "source_tree": "commit",
+                  "source_blob": "e63c4d26bf029bca063210c6e9561ae9dd013c24",
+                  "identity": "4072e03f8dd29fda7565726ac072ab01080715f671313296be9dfacedb5ff286",
+                  "justification": ACKNOWLEDGMENT_JUSTIFICATION,
+                  "review_reference": ACKNOWLEDGMENT_REVIEW_REFERENCE,
+              },
+              {
+                  "format": POLICY,
+                  "rule": "generic-api-key",
+                  "path": "backend/scripts/stage9-agency-verification.mjs",
+                  "commit": "ce297768f4ec97b2daf2ca40ff9ddc14e709536e",
+                  "start_line": 758,
+                  "end_line": 758,
+                  "start_column": 12,
+                  "end_column": 46,
+                  "source_tree": "commit",
+                  "source_blob": "e63c4d26bf029bca063210c6e9561ae9dd013c24",
+                  "identity": "88526a43711de3cab5cc44ec90f30db797823c75bd698a072cfdccb29ea3a7bc",
+                  "justification": ACKNOWLEDGMENT_JUSTIFICATION,
+                  "review_reference": ACKNOWLEDGMENT_REVIEW_REFERENCE,
+              },
+          )
+          RULE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+          SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+          PATH_RE = re.compile(r"^[A-Za-z0-9._/-]+(?: [A-Za-z0-9._/-]+)*$")
+
+          def canonical_identity_digest(identity_fields):
+              canonical = json.dumps(identity_fields, ensure_ascii=True, sort_keys=True,
+                                     separators=(",", ":")).encode("ascii")
+              return hashlib.sha256(POLICY.encode("ascii") + b"\0" + canonical).hexdigest()
+
+          def canonical_acknowledgment_policy_digest(version, entries):
+              ordered = sorted(entries, key=lambda item: item.get("identity", "") if isinstance(item, dict) else "")
+              canonical = json.dumps({"policy_version": version, "entries": ordered}, ensure_ascii=True,
+                                     sort_keys=True, separators=(",", ":")).encode("ascii")
+              return hashlib.sha256(version.encode("ascii") + b"\0" + canonical).hexdigest()
+
+          def validate_acknowledgment_policy(entries=ACKNOWLEDGMENT_ENTRIES,
+                                             version=ACKNOWLEDGMENT_POLICY_VERSION,
+                                             digest=ACKNOWLEDGMENT_POLICY_DIGEST):
+              if version != ACKNOWLEDGMENT_POLICY_VERSION or not isinstance(entries, (tuple, list)) or len(entries) != 2:
+                  return False
+              if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                  return False
+              identities = []
+              canonical_keys = []
+              for entry in entries:
+                  if not isinstance(entry, dict) or set(entry) != ACKNOWLEDGMENT_ENTRY_FIELDS:
+                      return False
+                  if (entry.get("format") != POLICY or not isinstance(entry.get("rule"), str)
+                      or not RULE_RE.fullmatch(entry["rule"]) or not valid_path(entry.get("path"))
+                      or not isinstance(entry.get("commit"), str) or not SHA_RE.fullmatch(entry["commit"])
+                      or type(entry.get("start_line")) is not int or type(entry.get("end_line")) is not int
+                      or entry["start_line"] < 1 or entry["end_line"] < entry["start_line"]
+                      or entry["end_line"] - entry["start_line"] > 1000
+                      or type(entry.get("start_column")) is not int or type(entry.get("end_column")) is not int
+                      or entry["start_column"] < 1 or entry["end_column"] < entry["start_column"]
+                      or entry["end_column"] > 1000000 or entry.get("source_tree") != "commit"
+                      or not isinstance(entry.get("source_blob"), str) or not SHA_RE.fullmatch(entry["source_blob"])
+                      or not isinstance(entry.get("identity"), str)
+                      or entry.get("justification") != ACKNOWLEDGMENT_JUSTIFICATION
+                      or entry.get("review_reference") != ACKNOWLEDGMENT_REVIEW_REFERENCE):
+                      return False
+                  identity_fields = {key: entry[key] for key in ACKNOWLEDGMENT_IDENTITY_FIELDS}
+                  computed = canonical_identity_digest(identity_fields)
+                  if entry["identity"] != computed:
+                      return False
+                  identities.append(entry["identity"])
+                  canonical_keys.append(tuple(identity_fields[key] for key in ACKNOWLEDGMENT_IDENTITY_FIELDS))
+              if (len(set(identities)) != len(identities) or len(set(canonical_keys)) != len(canonical_keys)
+                  or set(identities) != ACKNOWLEDGMENT_EXPECTED_IDENTITIES):
+                  return False
+              try:
+                  return canonical_acknowledgment_policy_digest(version, entries) == digest
+              except (TypeError, ValueError, UnicodeError):
+                  return False
+
+          def reviewed_candidate(rule, path, commit, start, end, blob):
+              return (rule == REVIEWED_RULE and path == REVIEWED_PATH and commit == REVIEWED_COMMIT
+                      and start == REVIEWED_LINE and end == REVIEWED_LINE and blob == REVIEWED_BLOB)
+
+          def git(repo, *args):
+              try:
+                  return subprocess.run(["git", "-C", str(repo), *args], stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, check=False, timeout=10)
+              except Exception:
+                  return None
+
+          def valid_path(value):
+              if not isinstance(value, str):
+                  return False
+              try:
+                  if len(value.encode("utf-8", "strict")) > 512:
+                      return False
+              except UnicodeError:
+                  return False
+              if not PATH_RE.fullmatch(value) or value.startswith("/") or "//" in value:
+                  return False
+              parts = value.split("/")
+              if any(part in ("", ".", "..") for part in parts):
+                  return False
+              if any(part.lower() in {".env", "credentials", "credential", "secret", "secrets",
+                                      "uploads", "upload", "backup", "backups", "private"}
+                     or part.lower().startswith(".env.") for part in parts):
+                  return False
+              return True
+
+          def blob_at(repo, treeish, path):
+              result = git(repo, "rev-parse", "--verify", "--quiet", f"{treeish}:{path}")
+              if result is None or result.returncode != 0:
+                  return None
+              try:
+                  blob = result.stdout.decode("ascii").strip()
+              except UnicodeDecodeError:
+                  return None
+              if not SHA_RE.fullmatch(blob):
+                  return None
+              kind = git(repo, "cat-file", "-t", blob)
+              if kind is None or kind.returncode != 0 or kind.stdout.strip() != b"blob":
+                  return None
+              return blob
+
+          def blob_contains_range(repo, blob, start, end):
+              size = git(repo, "cat-file", "-s", blob)
+              if size is None or size.returncode != 0:
+                  return False
+              try:
+                  byte_count = int(size.stdout.decode("ascii").strip())
+              except (ValueError, UnicodeDecodeError):
+                  return False
+              if byte_count < 0 or byte_count > 4 * 1024 * 1024:
+                  return False
+              content = git(repo, "cat-file", "blob", blob)
+              if content is None or content.returncode != 0:
+                  return False
+              lines = content.stdout.splitlines()
+              return 1 <= start <= end <= len(lines)
+
+          def resolve_source_blob(repo, commit, path, start, end):
+              current = blob_at(repo, commit, path)
+              if current is not None:
+                  return (current, "commit") if blob_contains_range(repo, current, start, end) else None
+              parents_result = git(repo, "rev-list", "--parents", "-n", "1", commit)
+              if parents_result is None or parents_result.returncode != 0:
+                  return None
+              try:
+                  fields = parents_result.stdout.decode("ascii").strip().split()
+              except UnicodeDecodeError:
+                  return None
+              if not fields or fields[0] != commit or len(fields) < 2:
+                  return None
+              parent_blobs = [blob_at(repo, parent, path) for parent in fields[1:]]
+              if any(blob is None for blob in parent_blobs) or len(set(parent_blobs)) != 1:
+                  return None
+              blob = parent_blobs[0]
+              return (blob, "parent") if blob_contains_range(repo, blob, start, end) else None
+
+          def integer_field(item, name, minimum=1, maximum=10000000):
+              value = item.get(name)
+              if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+                  return None
+              return value
+
+          def make_identity(repo, reachable, item):
+              if not isinstance(item, dict) or item.get("Secret") != "REDACTED":
+                  return None
+              rule = item.get("RuleID")
+              path = item.get("File")
+              commit = item.get("Commit")
+              start = integer_field(item, "StartLine")
+              end = integer_field(item, "EndLine")
+              if not isinstance(rule, str) or not RULE_RE.fullmatch(rule):
+                  return None
+              if not valid_path(path) or not isinstance(commit, str) or not SHA_RE.fullmatch(commit):
+                  return None
+              if commit not in reachable or start is None or end is None or end < start or end - start > 1000:
+                  return None
+              start_column = item.get("StartColumn")
+              end_column = item.get("EndColumn")
+              if start_column is None and end_column is None:
+                  columns = None
+              elif (isinstance(start_column, bool) or not isinstance(start_column, int)
+                    or isinstance(end_column, bool) or not isinstance(end_column, int)
+                    or start_column < 1 or end_column < start_column or end_column > 1000000):
+                  return None
+              else:
+                  columns = [start_column, end_column]
+              source = resolve_source_blob(repo, commit, path, start, end)
+              if source is None:
+                  return None
+              blob, source_tree = source
+              identity_fields = {
+                  "format": POLICY,
+                  "rule": rule,
+                  "path": path,
+                  "commit": commit,
+                  "start_line": start,
+                  "end_line": end,
+                  "start_column": None if columns is None else columns[0],
+                  "end_column": None if columns is None else columns[1],
+                  "source_tree": source_tree,
+                  "source_blob": blob,
+              }
+              digest = canonical_identity_digest(identity_fields)
+              return {
+                  "rule": rule,
+                  "path": path,
+                  "commit": commit,
+                  "start": start,
+                  "end": end,
+                  "start_column": None if columns is None else columns[0],
+                  "end_column": None if columns is None else columns[1],
+                  "source_tree": source_tree,
+                  "blob": blob,
+                  "identity": digest,
+                  "reviewed_candidate": reviewed_candidate(rule, path, commit, start, end, blob),
+              }
+
+          def self_test_reviewed_candidate():
+              valid = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                         REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_rule = reviewed_candidate("different-rule", REVIEWED_PATH, REVIEWED_COMMIT,
+                                                 REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_path = reviewed_candidate(REVIEWED_RULE, "different/path", REVIEWED_COMMIT,
+                                                 REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_commit = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, "0" * 40,
+                                                   REVIEWED_LINE, REVIEWED_LINE, REVIEWED_BLOB)
+              changed_line = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                                REVIEWED_LINE + 1, REVIEWED_LINE + 1, REVIEWED_BLOB)
+              changed_end = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                                REVIEWED_LINE, REVIEWED_LINE + 1, REVIEWED_BLOB)
+              changed_blob = reviewed_candidate(REVIEWED_RULE, REVIEWED_PATH, REVIEWED_COMMIT,
+                                                REVIEWED_LINE, REVIEWED_LINE, "0" * 40)
+              if not valid or changed_rule or changed_path or changed_commit or changed_line or changed_end or changed_blob:
+                  return 2
+              print("REVIEWED_CANDIDATE_MATCHES_EXACT_IDENTITY")
+              return 0
+
+          def candidate_from_acknowledgment(entry):
+              return {
+                  "rule": entry["rule"],
+                  "path": entry["path"],
+                  "commit": entry["commit"],
+                  "start": entry["start_line"],
+                  "end": entry["end_line"],
+                  "start_column": entry["start_column"],
+                  "end_column": entry["end_column"],
+                  "source_tree": entry["source_tree"],
+                  "blob": entry["source_blob"],
+                  "identity": entry["identity"],
+                  "reviewed_candidate": reviewed_candidate(entry["rule"], entry["path"], entry["commit"],
+                                                            entry["start_line"], entry["end_line"], entry["source_blob"]),
+              }
+
+          def candidate_identity_fields(candidate):
+              return {
+                  "format": POLICY,
+                  "rule": candidate["rule"],
+                  "path": candidate["path"],
+                  "commit": candidate["commit"],
+                  "start_line": candidate["start"],
+                  "end_line": candidate["end"],
+                  "start_column": candidate["start_column"],
+                  "end_column": candidate["end_column"],
+                  "source_tree": candidate["source_tree"],
+                  "source_blob": candidate["blob"],
+              }
+
+          def match_acknowledgment(candidate, entries=ACKNOWLEDGMENT_ENTRIES):
+              fields = candidate_identity_fields(candidate)
+              digest = canonical_identity_digest(fields)
+              matches = [entry for entry in entries
+                         if entry.get("identity") == candidate.get("identity") == digest
+                         and all(entry.get(key) == value for key, value in fields.items())]
+              if len(matches) > 1:
+                  raise ValueError("ambiguous acknowledgment identity")
+              return matches[0] if matches else None
+
+          def projection_counts_valid(result, expected_total=None, required_identified=0, expected_acknowledged=None):
+              if not isinstance(result, dict):
+                  return False
+              numeric_names = ("total", "identified", "withheld", "acknowledged", "unresolved")
+              if any(type(result.get(name)) is not int or result[name] < 0 for name in numeric_names):
+                  return False
+              if expected_total is not None and result["total"] != expected_total:
+                  return False
+              if type(required_identified) is not int or result["identified"] < required_identified:
+                  return False
+              if expected_acknowledged is not None and result["acknowledged"] != expected_acknowledged:
+                  return False
+              identities = result.get("identities")
+              if not isinstance(identities, list) or result["identified"] != len(identities) or result["identified"] > 20:
+                  return False
+              if result["identified"] + result["withheld"] != result["total"]:
+                  return False
+              if result["acknowledged"] + result["unresolved"] != result["total"]:
+                  return False
+              if result["acknowledged"] > result["identified"] or result["withheld"] > result["unresolved"]:
+                  return False
+              if result["reviewed_candidate_count"] is not None and (
+                  type(result["reviewed_candidate_count"]) is not int
+                  or not 0 <= result["reviewed_candidate_count"] <= result["total"]
+              ):
+                  return False
+              seen = set()
+              acknowledged_count = 0
+              for identity in identities:
+                  if not isinstance(identity, dict) or not isinstance(identity.get("identity"), str):
+                      return False
+                  if identity["identity"] in seen:
+                      return False
+                  seen.add(identity["identity"])
+                  acknowledged = identity.get("acknowledged")
+                  if type(acknowledged) is not bool:
+                      return False
+                  if acknowledged:
+                      acknowledged_count += 1
+                      if (identity.get("disposition") != "ACKNOWLEDGED_FALSE_POSITIVE"
+                          or identity.get("acknowledgment_policy_version") != ACKNOWLEDGMENT_POLICY_VERSION
+                          or identity.get("justification") != ACKNOWLEDGMENT_JUSTIFICATION
+                          or identity.get("review_reference") != ACKNOWLEDGMENT_REVIEW_REFERENCE):
+                          return False
+                  elif (identity.get("disposition") != "UNRESOLVED"
+                        or identity.get("acknowledgment_policy_version") is not None
+                        or identity.get("justification") is not None
+                        or identity.get("review_reference") is not None):
+                      return False
+              return acknowledged_count == result["acknowledged"]
+
+          def build_projection(total, candidates, limit):
+              groups = {}
+              for item in candidates:
+                  groups.setdefault(item["identity"], []).append(item)
+              unique = [items[0] for items in groups.values() if len(items) == 1]
+              unique.sort(key=lambda item: (item["rule"], item["path"], item["commit"], item["start"],
+                                            item["end"], item["blob"], item["identity"]))
+              identities = []
+              for candidate in unique[:limit]:
+                  acknowledgment = match_acknowledgment(candidate)
+                  identities.append({
+                      **candidate,
+                      "acknowledged": acknowledgment is not None,
+                      "disposition": "ACKNOWLEDGED_FALSE_POSITIVE" if acknowledgment else "UNRESOLVED",
+                      "acknowledgment_policy_version": ACKNOWLEDGMENT_POLICY_VERSION if acknowledgment else None,
+                      "justification": acknowledgment["justification"] if acknowledgment else None,
+                      "review_reference": acknowledgment["review_reference"] if acknowledgment else None,
+                  })
+              acknowledged = sum(1 for item in identities if item["acknowledged"])
+              result = {
+                  "total": total,
+                  "identified": len(identities),
+                  "withheld": total - len(identities),
+                  "reviewed_candidate_count": (None if total > MAX_PROCESSED_FINDINGS else
+                                                sum(1 for item in candidates if item["reviewed_candidate"])),
+                  "acknowledged": acknowledged,
+                  "unresolved": total - acknowledged,
+                  "identities": identities,
+              }
+              if not projection_counts_valid(result, expected_total=total):
+                  raise ValueError("identity projection count invariant failed")
+              return result
+
+          def report_item(entry, rule=None, commit=None):
+              return {
+                  "RuleID": rule or entry["rule"],
+                  "Fingerprint": "synthetic-acknowledgment-control",
+                  "Secret": "REDACTED",
+                  "File": entry["path"],
+                  "Commit": commit or entry["commit"],
+                  "StartLine": entry["start_line"],
+                  "EndLine": entry["end_line"],
+                  "StartColumn": entry["start_column"],
+                  "EndColumn": entry["end_column"],
+              }
+
+          def write_acknowledgment_control_report(kind, destination):
+              if not validate_acknowledgment_policy():
+                  return 5
+              if kind == "EXACT_PAIR":
+                  items = [report_item(entry) for entry in ACKNOWLEDGMENT_ENTRIES]
+              elif kind == "MIXED":
+                  entry = ACKNOWLEDGMENT_ENTRIES[0]
+                  items = [report_item(entry), report_item(entry, rule="synthetic-unacknowledged-control")]
+              elif kind == "WITHHELD":
+                  entry = ACKNOWLEDGMENT_ENTRIES[0]
+                  items = [report_item(entry), report_item(entry, commit="0" * 40)]
+              elif kind == "DUPLICATE":
+                  item = report_item(ACKNOWLEDGMENT_ENTRIES[0])
+                  items = [item, dict(item)]
+              else:
+                  return 2
+              target = Path(destination)
+              if target.is_symlink() or target.exists() or not target.parent.is_dir():
+                  return 3
+              try:
+                  with target.open("x", encoding="utf-8", newline="\n") as output:
+                      output.write(json.dumps(items, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
+                      output.write("\n")
+              except OSError:
+                  return 3
+              return 0
+
+          def self_test_acknowledgments(expected_version, expected_digest, expected_control_id,
+                                         expected_justification, expected_review_reference):
+              try:
+                  if (expected_version != ACKNOWLEDGMENT_POLICY_VERSION
+                      or expected_digest != ACKNOWLEDGMENT_POLICY_DIGEST
+                      or expected_control_id != ACKNOWLEDGMENT_CONTROL_ID
+                      or expected_justification != ACKNOWLEDGMENT_JUSTIFICATION
+                      or expected_review_reference != ACKNOWLEDGMENT_REVIEW_REFERENCE):
+                      return 2
+                  if not validate_acknowledgment_policy():
+                      return 3
+                  if canonical_acknowledgment_policy_digest(ACKNOWLEDGMENT_POLICY_VERSION,
+                                                             ACKNOWLEDGMENT_ENTRIES) != ACKNOWLEDGMENT_POLICY_DIGEST:
+                      return 4
+                  if validate_acknowledgment_policy(ACKNOWLEDGMENT_ENTRIES, "unsupported-policy", ACKNOWLEDGMENT_POLICY_DIGEST):
+                      return 5
+                  if validate_acknowledgment_policy((ACKNOWLEDGMENT_ENTRIES[0], ACKNOWLEDGMENT_ENTRIES[0]),
+                                                    ACKNOWLEDGMENT_POLICY_VERSION, ACKNOWLEDGMENT_POLICY_DIGEST):
+                      return 6
+                  missing = dict(ACKNOWLEDGMENT_ENTRIES[0])
+                  missing.pop("review_reference")
+                  if validate_acknowledgment_policy((missing, ACKNOWLEDGMENT_ENTRIES[1]),
+                                                    ACKNOWLEDGMENT_POLICY_VERSION, ACKNOWLEDGMENT_POLICY_DIGEST):
+                      return 7
+                  unsupported_identity_policy = dict(ACKNOWLEDGMENT_ENTRIES[0], format="unsupported-identity-policy")
+                  if validate_acknowledgment_policy((unsupported_identity_policy, ACKNOWLEDGMENT_ENTRIES[1]),
+                                                    ACKNOWLEDGMENT_POLICY_VERSION, ACKNOWLEDGMENT_POLICY_DIGEST):
+                      return 8
+                  bad_digest = dict(ACKNOWLEDGMENT_ENTRIES[0], identity="0" * 64)
+                  if validate_acknowledgment_policy((bad_digest, ACKNOWLEDGMENT_ENTRIES[1]),
+                                                    ACKNOWLEDGMENT_POLICY_VERSION, ACKNOWLEDGMENT_POLICY_DIGEST):
+                      return 9
+                  candidates = [candidate_from_acknowledgment(entry) for entry in ACKNOWLEDGMENT_ENTRIES]
+                  if any(match_acknowledgment(candidate) != entry for candidate, entry in zip(candidates, ACKNOWLEDGMENT_ENTRIES)):
+                      return 10
+                  changed_fields = (
+                      ("rule", "synthetic-changed-rule"),
+                      ("path", "backend/docs/ci-verification.md"),
+                      ("commit", "0" * 40),
+                      ("start", 757),
+                      ("end", 759),
+                      ("start_column", 11),
+                      ("end_column", 47),
+                      ("source_tree", "parent"),
+                      ("blob", "0" * 40),
+                  )
+                  for field, value in changed_fields:
+                      changed = dict(candidates[0])
+                      changed[field] = value
+                      changed["identity"] = canonical_identity_digest(candidate_identity_fields(changed))
+                      if match_acknowledgment(changed) is not None:
+                          return 11
+                  changed_identity = dict(candidates[0], identity="0" * 64)
+                  if match_acknowledgment(changed_identity) is not None:
+                      return 12
+                  try:
+                      match_acknowledgment(candidates[0], (ACKNOWLEDGMENT_ENTRIES[0], ACKNOWLEDGMENT_ENTRIES[0]))
+                      return 13
+                  except ValueError:
+                      pass
+                  exact = build_projection(2, candidates, 20)
+                  if not (exact["acknowledged"] == 2 and exact["unresolved"] == 0 and exact["withheld"] == 0):
+                      return 14
+                  unknown = dict(candidates[0], rule="synthetic-unacknowledged-control")
+                  unknown["identity"] = canonical_identity_digest(candidate_identity_fields(unknown))
+                  mixed = build_projection(2, [candidates[0], unknown], 20)
+                  if not (mixed["acknowledged"] == 1 and mixed["unresolved"] == 1):
+                      return 15
+                  withheld = build_projection(2, [candidates[0]], 20)
+                  if not (withheld["acknowledged"] == 1 and withheld["withheld"] == 1 and withheld["unresolved"] == 1):
+                      return 16
+                  duplicate = build_projection(2, [candidates[0], candidates[0]], 20)
+                  if not (duplicate["identified"] == 0 and duplicate["acknowledged"] == 0
+                          and duplicate["withheld"] == 2 and duplicate["unresolved"] == 2):
+                      return 17
+                  invalid_counts = dict(exact, unresolved=1)
+                  if projection_counts_valid(invalid_counts):
+                      return 18
+                  print("ACKNOWLEDGMENT_SELF_TEST_PASS")
+                  return 0
+              except Exception:
+                  return 19
+
+          def main():
+              arguments = sys.argv[1:]
+              if arguments == ["--self-test-reviewed-candidate"]:
+                  return self_test_reviewed_candidate()
+              if len(arguments) == 6 and arguments[0] == "--self-test-acknowledgments":
+                  return self_test_acknowledgments(*arguments[1:])
+              if len(arguments) == 3 and arguments[0] == "--write-acknowledgment-control-report":
+                  return write_acknowledgment_control_report(arguments[1], arguments[2])
+              if not validate_acknowledgment_policy():
+                  return 5
+              if len(sys.argv) != 5:
+                  return 2
+              report_path, repo, inventory_path = sys.argv[1:4]
+              try:
+                  limit = int(sys.argv[4])
+              except (TypeError, ValueError):
+                  return 2
+              if not 1 <= limit <= 50:
+                  return 2
+              try:
+                  report_file = Path(report_path)
+                  inventory_file = Path(inventory_path)
+                  if report_file.is_symlink() or not report_file.is_file() or report_file.stat().st_size > MAX_REPORT_BYTES:
+                      return 3
+                  if inventory_file.is_symlink() or not inventory_file.is_file():
+                      return 3
+                  if inventory_file.stat().st_size > MAX_INVENTORY_BYTES:
+                      return 3
+                  raw = report_file.read_bytes()
+                  report = json.loads(raw)
+                  if not isinstance(report, list) or any(not isinstance(item, dict) or item.get("Secret") != "REDACTED"
+                                                         or not isinstance(item.get("RuleID"), str)
+                                                         or not isinstance(item.get("Fingerprint"), str)
+                                                         for item in report):
+                      return 3
+                  reachable_lines = inventory_file.read_text(encoding="ascii").splitlines()
+                  if any(not SHA_RE.fullmatch(value) for value in reachable_lines):
+                      return 3
+                  reachable = set(reachable_lines)
+                  candidates = []
+                  if len(report) <= MAX_PROCESSED_FINDINGS:
+                      for item in report:
+                          identity = make_identity(repo, reachable, item)
+                          if identity is not None:
+                              candidates.append(identity)
+                  result = build_projection(len(report), candidates, limit)
+                  if not projection_counts_valid(result, expected_total=len(report)):
+                      return 6
+                  print(json.dumps(result, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
+                  return 0
+              except (OSError, UnicodeError, json.JSONDecodeError):
+                  return 3
+              except Exception:
+                  return 4
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          # CI_FINDING_IDENTITY_PARSER_END
+          PY
+            then
+              :
+            else
+              identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$?" SETUP
+            fi
+            if chmod 600 "$identity_parser_file" 2>"$workspace/identity-parser-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" SETUP; fi
+            if cat > "$identity_validator_file" 2>"$workspace/identity-validator-source.stderr" <<'JQ'
+          type == "object"
+          and (.total | type == "number" and floor == . and . == $expected)
+          and (.identified | type == "number" and floor == . and . >= $required and . <= 20)
+          and (.withheld | type == "number" and floor == . and . >= 0 and . <= $expected)
+          and has("reviewed_candidate_count")
+          and (.reviewed_candidate_count == null or (.reviewed_candidate_count | type == "number" and floor == . and . >= 0 and . <= $expected))
+          and (.acknowledged | type == "number" and floor == . and . >= 0)
+          and (.acknowledged <= .identified)
+          and (.unresolved | type == "number" and floor == . and . >= 0)
+          and (.unresolved == ($expected - .acknowledged))
+          and (.acknowledged + .unresolved == .total)
+          and (.withheld <= .unresolved)
+          and ($expected_ack == null or .acknowledged == $expected_ack)
+          and (.identified == (.identities | length))
+          and (.acknowledged == ([.identities[] | select(.acknowledged == true)] | length))
+          and (([.identities[].identity] | unique | length) == .identified)
+          and (.identified + .withheld == .total)
+          and (.identities | type == "array" and length <= 20)
+          and all(.identities[];
+            type == "object"
+            and (.rule | type == "string" and test("^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"))
+            and (.path | type == "string" and length <= 512 and (test("^[A-Za-z0-9._/-]+(?: [A-Za-z0-9._/-]+)*$") or test("^[A-Za-z0-9._/-]+$")))
+            and (.commit | type == "string" and test("^[0-9a-f]{40}$"))
+            and (.blob | type == "string" and test("^[0-9a-f]{40}$"))
+            and (.identity | type == "string" and test("^[0-9a-f]{64}$"))
+            and (.start | type == "number" and floor == . and . >= 1)
+            and (.end | type == "number" and floor == . and . >= 1)
+            and (.end >= .start)
+            and ((.start_column == null and .end_column == null)
+              or ((.start_column | type == "number" and floor == . and . >= 1)
+              and (.end_column | type == "number" and floor == . and . >= 1)
+              and (.start_column <= 1000000)
+              and (.end_column <= 1000000)
+              and (.end_column >= .start_column)))
+            and (.source_tree == "commit" or .source_tree == "parent")
+            and (.reviewed_candidate | type == "boolean")
+            and (.acknowledged | type == "boolean")
+            and (if .acknowledged
+                 then (.disposition == "ACKNOWLEDGED_FALSE_POSITIVE"
+                   and .acknowledgment_policy_version == $ack_policy
+                   and .justification == $ack_justification
+                   and .review_reference == $ack_review_reference)
+                 else (.disposition == "UNRESOLVED"
+                   and .acknowledgment_policy_version == null
+                   and .justification == null
+                   and .review_reference == null)
+                 end)
+          )
+          JQ
+            then
+              :
+            else
+              identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$?" SETUP
+            fi
+            if chmod 600 "$identity_validator_file" 2>"$workspace/identity-validator-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" SETUP; fi
+            run_identity_parser() {
+              local report_path="$1" repo_path="$2" inventory_path="$3" limit="$4" output_path="$5" stderr_path="$6"
+              if python3 "$identity_parser_file" "$report_path" "$repo_path" "$inventory_path" "$limit" >"$output_path" 2>"$stderr_path"; then
+                return 0
+              else
+                return "$?"
+              fi
+            }
+            validate_acknowledgment_runtime_policy() {
+              local variable_name declaration
+              for variable_name in ACKNOWLEDGMENT_POLICY_VERSION ACKNOWLEDGMENT_POLICY_DIGEST ACKNOWLEDGMENT_CONTROL_ID ACKNOWLEDGMENT_JUSTIFICATION ACKNOWLEDGMENT_REVIEW_REFERENCE; do
+                if ! declaration="$(declare -p "$variable_name" 2>/dev/null)"; then return 70; fi
+                if [[ "$declaration" != *'='* || -z "${!variable_name}" ]]; then return 70; fi
+              done
+              return 0
+            }
+            build_identity_projection_policy_args() {
+              local output_name="$1"
+              local -n output_args="$output_name"
+              if ! validate_acknowledgment_runtime_policy; then return 70; fi
+              output_args=(
+                --arg ack_policy "$ACKNOWLEDGMENT_POLICY_VERSION"
+                --arg ack_justification "$ACKNOWLEDGMENT_JUSTIFICATION"
+                --arg ack_review_reference "$ACKNOWLEDGMENT_REVIEW_REFERENCE"
+              )
+            }
+            validate_identity_projection() {
+              local expected="$1" required="$2" expected_ack="$3" projection_path="$4" stderr_path="$5"
+              local -a policy_args=()
+              if [[ -L "$projection_path" || ! -f "$projection_path" ]]; then return 70; fi
+              if build_identity_projection_policy_args policy_args; then :; else return 71; fi
+              if jq -e --argjson expected "$expected" --argjson required "$required" --argjson expected_ack "$expected_ack" \
+                "${policy_args[@]}" -f "$identity_validator_file" "$projection_path" >/dev/null 2>"$stderr_path"; then
+                return 0
+              else
+                return "$?"
+              fi
+            }
+            set_checkpoint 'ACKNOWLEDGMENT_CONTROLS'
+            ACKNOWLEDGMENT_POLICY_STATUS='FAIL'
+            if validate_acknowledgment_runtime_policy; then :; else status="$?"; identity_failure ACKNOWLEDGMENT_POLICY_INVALID "$status" ACKNOWLEDGMENT_CONTROLS; fi
+            if python3 "$identity_parser_file" --self-test-acknowledgments "$ACKNOWLEDGMENT_POLICY_VERSION" "$ACKNOWLEDGMENT_POLICY_DIGEST" "$ACKNOWLEDGMENT_CONTROL_ID" "$ACKNOWLEDGMENT_JUSTIFICATION" "$ACKNOWLEDGMENT_REVIEW_REFERENCE" >"$workspace/acknowledgment-policy-self-test.stdout" 2>"$workspace/acknowledgment-policy-self-test.stderr"; then
+              :
+            else
+              status="$?"
+              case "$status" in 126|127) identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$status" ACKNOWLEDGMENT_CONTROLS ;; *) identity_failure ACKNOWLEDGMENT_POLICY_INVALID "$status" ACKNOWLEDGMENT_CONTROLS ;; esac
+            fi
+            if grep -qx 'ACKNOWLEDGMENT_SELF_TEST_PASS' "$workspace/acknowledgment-policy-self-test.stdout"; then
+              ACKNOWLEDGMENT_POLICY_STATUS='PASS'
+              complete_checkpoint
+            else
+              identity_failure ACKNOWLEDGMENT_POLICY_INVALID 1 ACKNOWLEDGMENT_CONTROLS
+            fi
+            set_checkpoint 'FINDING_IDENTITY_PROJECTION'
+            run_identity_phase() {
+              local phase="$1" report_path="$2" repo_path="$3" inventory_path="$4" expected="$5" required="$6" expected_ack="$7"
+              local output_path="$8" parser_stderr="$9" validator_stderr="${10}" status category
+              IDENTITY_DIAGNOSTIC_PHASE="$phase"
+              if chmod 600 "$report_path" "$inventory_path" 2>/dev/null; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" "$phase"; fi
+              if run_identity_parser "$report_path" "$repo_path" "$inventory_path" "$FINDING_IDENTITY_LIMIT" "$output_path" "$parser_stderr"; then
+                IDENTITY_PARSER_EXIT=0
+              else
+                status="$?"
+                IDENTITY_PARSER_EXIT="$status"
+                case "$status" in
+                  2) category='IDENTITY_PARSER_ARGUMENTS_INVALID' ;;
+                  3) category='IDENTITY_REPORT_OR_INVENTORY_INVALID' ;;
+                  4) category='IDENTITY_PARSER_INTERNAL_EXCEPTION' ;;
+                  5) category='ACKNOWLEDGMENT_POLICY_INVALID' ;;
+                  6) category='ACKNOWLEDGMENT_PROJECTION_INVALID' ;;
+                  *) category='IDENTITY_PARSER_EXECUTION_FAILURE' ;;
+                esac
+                identity_failure "$category" "$status" "$phase"
+              fi
+              if chmod 600 "$output_path"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" "$phase"; fi
+              if validate_identity_projection "$expected" "$required" "$expected_ack" "$output_path" "$validator_stderr"; then
+                IDENTITY_VALIDATOR_EXIT=0
+                if [[ "$phase" == ACTUAL_REPORT ]]; then IDENTITY_VALID='valid'; fi
+              else
+                status="$?"
+                IDENTITY_VALIDATOR_EXIT="$status"
+                case "$status" in
+                  70) category='IDENTITY_OUTPUT_PERMISSION_FAILURE' ;;
+                  71) category='ACKNOWLEDGMENT_POLICY_INVALID' ;;
+                  2|3|126|127) category='IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE' ;;
+                  *) category='IDENTITY_JSON_VALIDATION_FAILURE' ;;
+                esac
+                identity_failure "$category" "$status" "$phase"
+              fi
+            }
+            identity_control_repo="$control_root/repo-negative"
+            identity_control_inventory="$workspace/identity-control-inventory.txt"
+            identity_control_empty_report="$workspace/identity-control-empty-report.json"
+            identity_control_positive_report="$workspace/identity-control-positive-report.json"
+            identity_control_empty_output="$workspace/identity-control-empty-output.json"
+            identity_control_positive_output="$workspace/identity-control-positive-output.json"
+            identity_control_invalid_output="$workspace/identity-control-invalid-output.json"
+            IDENTITY_SYNTHETIC_CONTROL_STATUS='FAIL'
+            if synthetic_identity_commit="$(git -C "$identity_control_repo" rev-parse --verify HEAD 2>"$workspace/identity-control-git.stderr")" && [[ "$synthetic_identity_commit" =~ ^[0-9a-f]{40}$ ]]; then :; else identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED 1 SETUP; fi
+            if synthetic_identity_blob="$(git -C "$identity_control_repo" rev-parse --verify "HEAD:control.txt" 2>>"$workspace/identity-control-git.stderr")" && [[ "$synthetic_identity_blob" =~ ^[0-9a-f]{40}$ ]]; then :; else identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED 1 SETUP; fi
+            printf '%s\n' "$synthetic_identity_commit" > "$identity_control_inventory"
+            printf '[]\n' > "$identity_control_empty_report"
+            printf '[{"RuleID":"synthetic-identity-control","Fingerprint":"synthetic-identity-control","Secret":"REDACTED","File":"control.txt","Commit":"%s","StartLine":1,"EndLine":1,"StartColumn":1,"EndColumn":7}]\n' "$synthetic_identity_commit" > "$identity_control_positive_report"
+            if chmod 600 "$identity_control_inventory" "$identity_control_empty_report" "$identity_control_positive_report" 2>"$workspace/identity-control-input-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" SETUP; fi
+            if python3 "$identity_parser_file" --self-test-reviewed-candidate >"$workspace/reviewed-candidate-self-test.stdout" 2>"$workspace/reviewed-candidate-self-test.stderr"; then :; else status="$?"; case "$status" in 126|127) identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$status" SETUP ;; *) identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED "$status" SETUP ;; esac; fi
+            if grep -qx 'REVIEWED_CANDIDATE_MATCHES_EXACT_IDENTITY' "$workspace/reviewed-candidate-self-test.stdout"; then :; else identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED 1 SETUP; fi
+            run_identity_phase EMPTY_REPORT "$identity_control_empty_report" "$identity_control_repo" "$identity_control_inventory" 0 0 0 "$identity_control_empty_output" "$workspace/identity-control-empty-parser.stderr" "$workspace/identity-control-empty-validator.stderr"
+            run_identity_phase POSITIVE_REPORT "$identity_control_positive_report" "$identity_control_repo" "$identity_control_inventory" 1 1 0 "$identity_control_positive_output" "$workspace/identity-control-positive-parser.stderr" "$workspace/identity-control-positive-validator.stderr"
+            if jq -e --arg commit "$synthetic_identity_commit" --arg blob "$synthetic_identity_blob" ' .total == 1 and .identified == 1 and .withheld == 0 and (.identities | length == 1) and .identities[0].rule == "synthetic-identity-control" and .identities[0].path == "control.txt" and .identities[0].commit == $commit and .identities[0].blob == $blob and .identities[0].source_tree == "commit" and .identities[0].start_column == 1 and .identities[0].end_column == 7 ' "$identity_control_positive_output" >/dev/null 2>"$workspace/identity-control-positive-assertion.stderr"; then
+              :
+            else
+              status="$?"
+              case "$status" in 2|3|126|127) identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$status" POSITIVE_REPORT ;; *) identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED "$status" POSITIVE_REPORT ;; esac
+            fi
+            if python3 - "$identity_control_positive_output" "$identity_control_invalid_output" >"$workspace/identity-control-invalid-output.stdout" 2>"$workspace/identity-control-invalid-output.stderr" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          source = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          source["withheld"] = 1
+          Path(sys.argv[2]).write_text(json.dumps(source, sort_keys=True, separators=(",", ":")), encoding="utf-8")
+          PY
+            then
+              :
+            else
+              status="$?"
+              case "$status" in 126|127) identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$status" POSITIVE_REPORT ;; *) identity_failure IDENTITY_PARSER_INTERNAL_EXCEPTION "$status" POSITIVE_REPORT ;; esac
+            fi
+            if chmod 600 "$identity_control_invalid_output" 2>"$workspace/identity-control-invalid-output-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" POSITIVE_REPORT; fi
+            if validate_identity_projection 1 1 0 "$identity_control_invalid_output" "$workspace/identity-control-invalid-validator.stderr"; then
+              identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED 1 POSITIVE_REPORT
+            else
+              status="$?"
+              case "$status" in
+                1) ;;
+                2|3|126|127) identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$status" POSITIVE_REPORT ;;
+                *) identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED "$status" POSITIVE_REPORT ;;
+              esac
+            fi
+            IDENTITY_SYNTHETIC_CONTROL_STATUS='PASS'
+            set_checkpoint 'ACKNOWLEDGMENT_CONTROLS'
+            ACKNOWLEDGMENT_SYNTHETIC_CONTROL_STATUS='FAIL'
+            ack_pair_report="$workspace/acknowledgment-control-exact-pair.json"
+            ack_mixed_report="$workspace/acknowledgment-control-mixed.json"
+            ack_withheld_report="$workspace/acknowledgment-control-withheld.json"
+            ack_duplicate_report="$workspace/acknowledgment-control-duplicate.json"
+            for ack_kind in EXACT_PAIR MIXED WITHHELD DUPLICATE; do
+              case "$ack_kind" in
+                EXACT_PAIR) ack_path="$ack_pair_report" ;;
+                MIXED) ack_path="$ack_mixed_report" ;;
+                WITHHELD) ack_path="$ack_withheld_report" ;;
+                DUPLICATE) ack_path="$ack_duplicate_report" ;;
+                *) identity_failure ACKNOWLEDGMENT_POLICY_INVALID 1 ACKNOWLEDGMENT_CONTROLS ;;
+              esac
+              if python3 "$identity_parser_file" --write-acknowledgment-control-report "$ack_kind" "$ack_path" >"$workspace/acknowledgment-control-${ack_kind}.stdout" 2>"$workspace/acknowledgment-control-${ack_kind}.stderr"; then
+                :
+              else
+                status="$?"
+                case "$status" in 126|127) identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$status" ACKNOWLEDGMENT_CONTROLS ;; 5) identity_failure ACKNOWLEDGMENT_POLICY_INVALID "$status" ACKNOWLEDGMENT_CONTROLS ;; *) identity_failure IDENTITY_SYNTHETIC_CONTROL_FAILED "$status" ACKNOWLEDGMENT_CONTROLS ;; esac
+              fi
+              if chmod 600 "$ack_path" 2>"$workspace/acknowledgment-control-${ack_kind}-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" ACKNOWLEDGMENT_CONTROLS; fi
+            done
+            run_identity_phase ACKNOWLEDGED_REPORT "$ack_pair_report" "$scan_repo" "$inventory_file" 2 2 2 "$workspace/acknowledgment-control-exact-pair-output.json" "$workspace/acknowledgment-control-exact-pair-parser.stderr" "$workspace/acknowledgment-control-exact-pair-validator.stderr"
+            run_identity_phase MIXED_ACKNOWLEDGMENT_REPORT "$ack_mixed_report" "$scan_repo" "$inventory_file" 2 2 1 "$workspace/acknowledgment-control-mixed-output.json" "$workspace/acknowledgment-control-mixed-parser.stderr" "$workspace/acknowledgment-control-mixed-validator.stderr"
+            run_identity_phase WITHHELD_ACKNOWLEDGMENT_REPORT "$ack_withheld_report" "$scan_repo" "$inventory_file" 2 1 1 "$workspace/acknowledgment-control-withheld-output.json" "$workspace/acknowledgment-control-withheld-parser.stderr" "$workspace/acknowledgment-control-withheld-validator.stderr"
+            run_identity_phase DUPLICATE_ACKNOWLEDGMENT_REPORT "$ack_duplicate_report" "$scan_repo" "$inventory_file" 2 0 0 "$workspace/acknowledgment-control-duplicate-output.json" "$workspace/acknowledgment-control-duplicate-parser.stderr" "$workspace/acknowledgment-control-duplicate-validator.stderr"
+            ACKNOWLEDGMENT_SYNTHETIC_CONTROL_STATUS='PASS'
+            set_checkpoint 'FINAL_CLASSIFICATION_CONTROLS'
+            if run_final_classification_controls; then
+              complete_checkpoint
+            else
+              fail FINAL_CLASSIFICATION_CONTROL_FAILED 1
+            fi
+            IDENTITY_DIAGNOSTIC_PHASE='ACTUAL_REPORT'
+            if run_identity_parser "$report_file" "$scan_repo" "$inventory_file" "$FINDING_IDENTITY_LIMIT" "$identity_json_file" "$workspace/finding-identities.stderr"; then
+              IDENTITY_PARSER_EXIT=0
+            else
+              status="$?"
+              IDENTITY_PARSER_EXIT="$status"
+              case "$status" in
+                2) category='IDENTITY_PARSER_ARGUMENTS_INVALID' ;;
+                3) category='IDENTITY_REPORT_OR_INVENTORY_INVALID' ;;
+                4) category='IDENTITY_PARSER_INTERNAL_EXCEPTION' ;;
+                5) category='ACKNOWLEDGMENT_POLICY_INVALID' ;;
+                6) category='ACKNOWLEDGMENT_PROJECTION_INVALID' ;;
+                *) category='IDENTITY_PARSER_EXECUTION_FAILURE' ;;
+              esac
+              identity_failure "$category" "$status" ACTUAL_REPORT
+            fi
+            if chmod 600 "$identity_json_file" 2>"$workspace/finding-identities-permissions.stderr"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" ACTUAL_REPORT; fi
+            if validate_identity_projection "$TOTAL_FINDINGS" 0 null "$identity_json_file" "$workspace/finding-identities-summary-validation.stderr"; then
+              IDENTITY_VALIDATOR_EXIT=0
+              IDENTITY_VALID='valid'
+            else
+              status="$?"
+              IDENTITY_VALIDATOR_EXIT="$status"
+              case "$status" in
+                71) category='ACKNOWLEDGMENT_POLICY_INVALID' ;;
+                2|3|126|127) category='IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE' ;;
+                *) category='IDENTITY_JSON_VALIDATION_FAILURE' ;;
+              esac
+              identity_failure "$category" "$status" ACTUAL_REPORT
+            fi
+            if IDENTITY_JSON="$(cat -- "$identity_json_file" 2>"$workspace/finding-identities-read.stderr")"; then :; else identity_failure IDENTITY_OUTPUT_PERMISSION_FAILURE "$?" ACTUAL_REPORT; fi
+            if identity_counts="$(jq -er '[.identified,.withheld,.acknowledged,.unresolved,(.reviewed_candidate_count // "UNAVAILABLE")] | @tsv' <<<"$IDENTITY_JSON" 2>"$workspace/identity-counts.stderr")"; then
+              IFS=$'\t' read -r IDENTIFIED_FINDINGS WITHHELD_IDENTITIES ACKNOWLEDGED_FINDINGS UNRESOLVED_FINDINGS REVIEWED_CANDIDATE_COUNT <<<"$identity_counts"
+            else
+              identity_failure IDENTITY_JQ_EXECUTION_OR_COMPILATION_FAILURE "$?" ACTUAL_REPORT
+            fi
+            complete_checkpoint
+          else
+            fail SCANNER_ERROR 1
+          fi
+
+          set_checkpoint 'REFERENCE_STABILITY'
+          if ! read_remote_refs; then
+            REFERENCE_STABILITY='FAIL'
+            fail INCOMPLETE_COVERAGE 4
+          fi
+          if ! references_are_stable "$START_MAIN_SHA" "$START_FEATURE_SHA" "$MAIN_SHA" "$FEATURE_SHA"; then
+            REFERENCE_STABILITY='FAIL'
+            fail STALE_REFERENCE 5
+          fi
+          REFERENCE_STABILITY='PASS'
+
+          RESULT_STATUS="$(classify_scan_result "$REPORT_VALID" "$IDENTITY_VALID" "$REFERENCE_STABILITY" "$SCANNER_EXIT" "$TOTAL_FINDINGS" "$IDENTIFIED_FINDINGS" "$WITHHELD_IDENTITIES" "$ACKNOWLEDGED_FINDINGS" "$UNRESOLVED_FINDINGS")"
+          case "$RESULT_STATUS" in
+            CLEAN) RESULT_EXIT=0 ;;
+            REVIEWED_FALSE_POSITIVES) RESULT_EXIT=0 ;;
+            FINDINGS) RESULT_EXIT=3 ;;
+            *) RESULT_EXIT=1 ;;
+          esac
+          exit "$RESULT_EXIT"

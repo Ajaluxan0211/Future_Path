@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
   FileText,
@@ -51,9 +51,11 @@ export default function ReportScam() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const submitLock = useRef(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitLock.current) return;
 
     setMessage("");
     setError("");
@@ -73,6 +75,7 @@ export default function ReportScam() {
       return;
     }
 
+    submitLock.current = true;
     setLoading(true);
 
     try {
@@ -82,6 +85,7 @@ export default function ReportScam() {
           "Content-Type": "application/json",
         },
         credentials: "include",
+        cache: "no-store",
         body: JSON.stringify({
           agencyName: agencyName.trim(),
           location: location.trim(),
@@ -92,10 +96,14 @@ export default function ReportScam() {
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
 
       if (!response.ok || !data.success) {
-        throw new Error(data.message || "Unable to submit your report.");
+        throw new Error(
+          response.status === 429
+            ? data?.message || "Too many reports were submitted recently. Please try again later."
+            : data?.message || "Unable to submit your report. Please try again."
+        );
       }
 
       setMessage(
@@ -109,9 +117,9 @@ export default function ReportScam() {
       setFullName("");
       setEmail("");
     } catch (err) {
-      console.error("Scam report submission error:", err);
       setError(err.message || "Cannot connect to the backend.");
     } finally {
+      submitLock.current = false;
       setLoading(false);
     }
   };
@@ -176,7 +184,7 @@ export default function ReportScam() {
                     value={agencyName}
                     onChange={(e) => setAgencyName(e.target.value)}
                     placeholder="Enter the agency or business name"
-                    className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700"
+          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                     style={{ backgroundColor: "#F0F7F4" }}
                   />
                 </div>
@@ -197,7 +205,7 @@ export default function ReportScam() {
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
                       placeholder="City or Country"
-                      className="w-full rounded-lg border border-gray-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-green-700"
+          className="w-full rounded-lg border border-gray-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                       style={{ backgroundColor: "#F0F7F4" }}
                     />
                   </div>
@@ -213,7 +221,7 @@ export default function ReportScam() {
                   required
                   value={complaintType}
                   onChange={(e) => setComplaintType(e.target.value)}
-                  className="w-full cursor-pointer rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700"
+          className="w-full cursor-pointer rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                   style={{ backgroundColor: "#F0F7F4" }}
                 >
                   {COMPLAINT_TYPES.map((type) => (
@@ -237,7 +245,7 @@ export default function ReportScam() {
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Please provide specific details about the interaction, dates, and amounts requested..."
                   rows={7}
-                  className="w-full resize-y rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-green-700"
+          className="w-full resize-y rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                   style={{ backgroundColor: "#F0F7F4" }}
                 />
                 <p className="mt-1 text-right text-xs text-gray-400">
@@ -271,7 +279,7 @@ export default function ReportScam() {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Full Name"
-                    className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700"
+          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                   />
 
                   <input
@@ -280,14 +288,14 @@ export default function ReportScam() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Email Address"
-                    className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700"
+          className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm outline-none focus:border-green-700 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
                   />
                 </div>
               </div>
 
               {/* Feedback */}
               {error && (
-                <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
                   {error}
                 </div>
               )}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   Award,
@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import API_URL from '../../config/api'
+import useDialogFocus from '../../hooks/useDialogFocus'
 
 const pageSize = 12
 const inputClass =
@@ -38,6 +39,7 @@ async function apiRequest(path, options = {}) {
     response = await fetch(API_URL + path, {
       ...options,
       credentials: 'include',
+      cache: 'no-store',
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
         ...options.headers,
@@ -161,11 +163,11 @@ function formatDate(value) {
 function getCountryNames(item) {
   const names = [...new Set((item.countries || []).map((relation) => relation.country?.name).filter(Boolean))]
   if (item.isGlobal) {
-    return names.length ? 'Worldwide · country links: ' + names.join(', ') : 'Worldwide'
+    return names.length ? 'Worldwide Â· country links: ' + names.join(', ') : 'Worldwide'
   }
   if (names.length) return names.join(', ')
   const universityCountries = [...new Set((item.universities || []).map((relation) => relation.university?.country?.name).filter(Boolean))]
-  return universityCountries.length ? universityCountries.join(', ') + ' (via universities)' : '—'
+  return universityCountries.length ? universityCountries.join(', ') + ' (via universities)' : 'â€”'
 }
 
 function getUniversityNames(item) {
@@ -403,6 +405,8 @@ export default function Scholarships() {
     setIsAdding(false)
   }
 
+  const editorDialogRef = useDialogFocus(Boolean(editing), closeEditor)
+
   function updateField(field, value) {
     setEditing((current) => ({ ...current, [field]: value }))
   }
@@ -495,7 +499,7 @@ export default function Scholarships() {
   async function archiveScholarship(item) {
     if (archivingRef.current.has(item.id)) return
     const confirmed = window.confirm(
-      'Archive “' + item.name + '”? It will be hidden from public scholarship listings.',
+      'Archive â€œ' + item.name + 'â€? It will be hidden from public scholarship listings.',
     )
     if (!confirmed) return
     archivingRef.current.add(item.id)
@@ -720,7 +724,7 @@ export default function Scholarships() {
               <Download size={16} />Export CSV
             </button>
             <button type="button" disabled={importing} onClick={() => importRef.current?.click()} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">
-              <Upload size={16} />{importing ? 'Importing…' : 'Import CSV'}
+              <Upload size={16} />{importing ? 'Importingâ€¦' : 'Import CSV'}
             </button>
             <input ref={importRef} type="file" accept=".csv,text/csv" className="hidden" onChange={importCSV} />
             <button type="button" onClick={openAddPanel} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-950 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-900">
@@ -730,10 +734,10 @@ export default function Scholarships() {
         </div>
 
         <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricCard icon={Award} label="Total Scholarships" value={metrics ? metrics.total.toLocaleString() : '—'} note="All statuses" />
-          <MetricCard icon={CalendarDays} label="Draft Scholarships" value={metrics ? metrics.drafts.toLocaleString() : '—'} note="Not public" tone="red" />
-          <MetricCard icon={TrendingUp} label="Published Scholarships" value={metrics ? metrics.published.toLocaleString() : '—'} note="Public visibility rules apply" tone="blue" />
-          <MetricCard icon={Archive} label="Archived Scholarships" value={metrics ? metrics.archived.toLocaleString() : '—'} note="Hidden from public" tone="mint" />
+          <MetricCard icon={Award} label="Total Scholarships" value={metrics ? metrics.total.toLocaleString() : 'â€”'} note="All statuses" />
+          <MetricCard icon={CalendarDays} label="Draft Scholarships" value={metrics ? metrics.drafts.toLocaleString() : 'â€”'} note="Not public" tone="red" />
+          <MetricCard icon={TrendingUp} label="Published Scholarships" value={metrics ? metrics.published.toLocaleString() : 'â€”'} note="Public visibility rules apply" tone="blue" />
+          <MetricCard icon={Archive} label="Archived Scholarships" value={metrics ? metrics.archived.toLocaleString() : 'â€”'} note="Hidden from public" tone="mint" />
         </div>
 
         {(error || countriesError || universitiesError) && (
@@ -757,14 +761,14 @@ export default function Scholarships() {
               <option value="">All Universities</option>
               {allUniversities.map((university) => (
                 <option key={university.id} value={university.id}>
-                  {university.name}{university.country?.name ? ' · ' + university.country.name : ''}
+                  {university.name}{university.country?.name ? ' Â· ' + university.country.name : ''}
                 </option>
               ))}
             </select>
             <input value={fundingTypeFilter} onChange={(event) => changeFilter(setFundingTypeFilter, event.target.value)} placeholder="Funding type" aria-label="Filter by funding type" className={inputClass} />
             <select value={sortBy} onChange={(event) => changeFilter(setSortBy, event.target.value)} className={inputClass} aria-label="Sort scholarships">
               <option value="deadline">Sort: Deadline</option>
-              <option value="name">Sort: Name A–Z</option>
+              <option value="name">Sort: Name Aâ€“Z</option>
               <option value="fundingAmount">Sort: Funding amount</option>
               <option value="recent">Sort: Recently updated</option>
             </select>
@@ -814,7 +818,7 @@ export default function Scholarships() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
-                  <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">Loading scholarships…</td></tr>
+                  <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">Loading scholarshipsâ€¦</td></tr>
                 ) : scholarships.length === 0 ? (
                   <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-slate-500">No scholarships match your filters.</td></tr>
                 ) : scholarships.map((item) => (
@@ -831,7 +835,7 @@ export default function Scholarships() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-4 text-sm text-slate-600">{item.provider || '—'}</td>
+                    <td className="px-3 py-4 text-sm text-slate-600">{item.provider || 'â€”'}</td>
                     <td className="max-w-[230px] px-3 py-4 text-xs text-slate-700">
                       <span className="inline-flex items-start gap-1.5">
                         {item.isGlobal && <Globe2 size={13} className="mt-0.5 shrink-0 text-emerald-800" />}
@@ -839,7 +843,7 @@ export default function Scholarships() {
                       </span>
                     </td>
                     <td className="max-w-[220px] px-3 py-4 text-xs text-slate-700">
-                      {getUniversityNames(item).length ? getUniversityNames(item).join(', ') : '—'}
+                      {getUniversityNames(item).length ? getUniversityNames(item).join(', ') : 'â€”'}
                     </td>
                     <td className="whitespace-nowrap px-3 py-4 text-sm font-semibold text-emerald-950">{formatFunding(item)}</td>
                     <td className="whitespace-nowrap px-3 py-4 text-xs text-slate-600">{formatDate(item.deadline)}</td>
@@ -850,7 +854,7 @@ export default function Scholarships() {
                           <Pencil size={15} />
                         </button>
                         {item.status !== 'ARCHIVED' && (
-                          <button disabled={archivingIds.includes(item.id)} onClick={() => archiveScholarship(item)} className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{archivingIds.includes(item.id) ? 'Archiving…' : 'Archive'}</button>
+                          <button disabled={archivingIds.includes(item.id)} onClick={() => archiveScholarship(item)} className="rounded-lg px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{archivingIds.includes(item.id) ? 'Archivingâ€¦' : 'Archive'}</button>
                         )}
                       </div>
                     </td>
@@ -860,7 +864,7 @@ export default function Scholarships() {
             </table>
           </div>
           <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-            <span>Showing {rangeStart}–{rangeEnd} of {pagination.total.toLocaleString()} scholarships</span>
+            <span>Showing {rangeStart}â€“{rangeEnd} of {pagination.total.toLocaleString()} scholarships</span>
             <div className="flex items-center gap-2">
               <button disabled={page <= 1 || loading} onClick={() => { setPage((current) => current - 1); setLoading(true) }} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-40" aria-label="Previous page"><ChevronLeft size={14} /></button>
               <span className="rounded-lg bg-emerald-950 px-3 py-2 font-semibold text-white">{page} / {totalPages}</span>
@@ -872,14 +876,14 @@ export default function Scholarships() {
 
       {editing && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30">
-          <button type="button" aria-label="Close scholarship editor" onClick={closeEditor} className="absolute inset-0" />
-          <aside className="relative z-10 flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-2xl">
+          <button type="button" aria-label="Close scholarship editor" aria-hidden="true" tabIndex={-1} onClick={closeEditor} className="absolute inset-0" />
+          <aside ref={editorDialogRef} role="dialog" aria-modal="true" aria-labelledby="scholarship-editor-title" tabIndex={-1} className="relative z-10 flex h-full w-full max-w-md flex-col overflow-y-auto bg-white shadow-2xl">
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-[#f3f6ff] px-5 py-4">
               <div>
-                <h2 className="font-bold text-slate-900">{isAdding ? 'Add Scholarship' : 'Edit Scholarship'}</h2>
+                <h2 id="scholarship-editor-title" className="font-bold text-slate-900">{isAdding ? 'Add Scholarship' : 'Edit Scholarship'}</h2>
                 <p className="mt-1 text-xs text-slate-500">{isAdding ? 'New scholarships start as drafts.' : 'Update scholarship information.'}</p>
               </div>
-              <button onClick={closeEditor} aria-label="Close panel" className="rounded-lg p-2 hover:bg-white"><X size={18} /></button>
+              <button type="button" onClick={closeEditor} aria-label="Close panel" className="flex min-h-11 min-w-11 items-center justify-center rounded-lg p-2 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"><X size={18} /></button>
             </div>
 
             <div className="border-b border-slate-100 px-5 pt-3">
@@ -955,7 +959,7 @@ export default function Scholarships() {
                         <p className="mt-1 text-[10px] text-slate-500">Select one or more active countries. Global records can also include specific links.</p>
                       </div>
                       {countriesLoading ? (
-                        <p className="text-xs text-slate-500">Loading countries…</p>
+                        <p className="text-xs text-slate-500">Loading countriesâ€¦</p>
                       ) : countries.length === 0 ? (
                         <p className="text-xs text-slate-500">No countries are available.</p>
                       ) : (
@@ -966,7 +970,7 @@ export default function Scholarships() {
                               <label key={country.id} className="flex items-center gap-2 text-xs text-slate-700">
                                 <input type="checkbox" checked={checked} disabled={country.status !== 'ACTIVE' && !checked} onChange={() => toggleRelation('countryIds', country.id)} className="accent-emerald-800" />
                                 <span>{country.name}</span>
-                                {country.status !== 'ACTIVE' && <span className="ml-auto text-[10px] text-amber-700">{checked ? 'Inactive · selected' : 'Inactive'}</span>}
+                                {country.status !== 'ACTIVE' && <span className="ml-auto text-[10px] text-amber-700">{checked ? 'Inactive Â· selected' : 'Inactive'}</span>}
                               </label>
                             )
                           })}
@@ -979,7 +983,7 @@ export default function Scholarships() {
                           <h3 className="text-xs font-bold text-slate-700">Universities</h3>
                           <p className="mt-1 text-[10px] text-slate-500">Optional. Select associated universities; duplicate IDs are removed.</p>
                         </div>
-                        {universitiesLoading && <span className="text-[10px] text-slate-500">Loading…</span>}
+                        {universitiesLoading && <span className="text-[10px] text-slate-500">Loadingâ€¦</span>}
                       </div>
                       {universitiesError ? (
                         <p className="text-xs text-red-700">{universitiesError}</p>
@@ -993,7 +997,7 @@ export default function Scholarships() {
                               <label key={university.id} className="flex items-center gap-2 text-xs text-slate-700">
                                 <input type="checkbox" checked={editing.universityIds.includes(university.id)} onChange={() => toggleRelation('universityIds', university.id)} className="accent-emerald-800" />
                                 <span>{university.name}</span>
-                                <span className="ml-auto text-[10px] text-slate-500">{university.country?.name || 'Country not set'} · {university.status}</span>
+                                <span className="ml-auto text-[10px] text-slate-500">{university.country?.name || 'Country not set'} Â· {university.status}</span>
                               </label>
                             ))}
                           </div>
@@ -1028,7 +1032,7 @@ export default function Scholarships() {
                 </button>
                 {editing.status !== 'ARCHIVED' && (
                   <button type="submit" disabled={saving} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-950 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-50">
-                    <Check size={16} />{saving ? 'Saving…' : isAdding ? 'Create Draft' : 'Save Changes'}
+                    <Check size={16} />{saving ? 'Savingâ€¦' : isAdding ? 'Create Draft' : 'Save Changes'}
                   </button>
                 )}
               </div>

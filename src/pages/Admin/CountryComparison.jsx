@@ -1,4 +1,4 @@
-
+﻿
 import { useEffect, useMemo, useState } from "react";
 import {
   Plus,
@@ -11,13 +11,14 @@ import {
   Trash2,
 } from "lucide-react";
 import API_BASE_URL from "../../config/api";
+import useDialogFocus from "../../hooks/useDialogFocus";
 
 const API_URL = `${API_BASE_URL}/api/countries`;
 
 const EMPTY_FORM = {
   name: "",
   code: "",
-  flag: "🌍",
+  flag: "ðŸŒ",
   region: "Asia Pacific",
   status: "ACTIVE",
   image: "",
@@ -94,7 +95,7 @@ function toApiData(form) {
     ...form,
     name: form.name.trim(),
     code: form.code.trim().toUpperCase(),
-    flag: form.flag.trim() || "🌍",
+    flag: form.flag.trim() || "ðŸŒ",
     region: form.region.trim(),
     image: form.image.trim(),
     description: form.description.trim(),
@@ -138,12 +139,15 @@ export default function CountryComparison() {
   const [success, setSuccess] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [previewCountry, setPreviewCountry] = useState(null);
+  const closePreview = () => setPreviewCountry(null);
+  const previewDialogRef = useDialogFocus(Boolean(previewCountry), closePreview);
 
   const loadCountries = async () => {
     try {
       const response = await fetch(`${API_URL}/admin/all`, {
         method: "GET",
         credentials: "include",
+        cache: "no-store",
       });
 
       const data = await response.json();
@@ -168,6 +172,7 @@ export default function CountryComparison() {
     fetch(`${API_URL}/admin/all`, {
       method: "GET",
       credentials: "include",
+      cache: "no-store",
       signal: controller.signal,
     })
       .then(async (response) => {
@@ -251,6 +256,7 @@ export default function CountryComparison() {
     setEditingId(null);
     setForm({ ...EMPTY_FORM });
   };
+  const editDialogRef = useDialogFocus(modalOpen, closeModal);
 
   const updateField = (event) => {
     const { name, value } = event.target;
@@ -287,6 +293,7 @@ export default function CountryComparison() {
       const response = await fetch(url, {
         method: editingId ? "PATCH" : "POST",
         credentials: "include",
+        cache: "no-store",
         headers: {
           "Content-Type": "application/json",
         },
@@ -326,6 +333,7 @@ export default function CountryComparison() {
         {
           method: "PATCH",
           credentials: "include",
+          cache: "no-store",
           headers: {
             "Content-Type": "application/json",
           },
@@ -360,6 +368,7 @@ export default function CountryComparison() {
       const response = await fetch(`${API_URL}/${country.id}`, {
         method: "DELETE",
         credentials: "include",
+        cache: "no-store",
       });
 
       const data = await response.json();
@@ -475,7 +484,7 @@ export default function CountryComparison() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search country name or code..."
-                className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-emerald-500"
+                className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-1"
               />
             </div>
 
@@ -530,7 +539,7 @@ export default function CountryComparison() {
                             />
                           ) : (
                             <span className="flex h-11 w-14 items-center justify-center rounded-lg bg-emerald-50 text-2xl">
-                              {country.flag || "🌍"}
+                              {country.flag || "ðŸŒ"}
                             </span>
                           )}
 
@@ -552,7 +561,7 @@ export default function CountryComparison() {
                       <td className="px-5 py-4 text-sm text-slate-600">
                         {country.tuitionCurrency}{" "}
                         {Number(country.tuitionMin || 0).toLocaleString()}
-                        {" – "}
+                        {" â€“ "}
                         {Number(country.tuitionMax || 0).toLocaleString()}
                       </td>
 
@@ -639,10 +648,10 @@ export default function CountryComparison() {
       {/* Add / Edit modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-6">
-          <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+          <div ref={editDialogRef} role="dialog" aria-modal="true" aria-labelledby="country-comparison-editor-title" tabIndex={-1} className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 p-5">
               <div>
-                <h2 className="text-xl font-bold text-slate-900">
+                <h2 id="country-comparison-editor-title" className="text-xl font-bold text-slate-900">
                   {editingId ? "Edit Country" : "Add Country"}
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
@@ -653,7 +662,8 @@ export default function CountryComparison() {
               <button
                 type="button"
                 onClick={closeModal}
-                className="rounded-full p-2 text-slate-500 hover:bg-slate-100"
+                aria-label="Close country editor"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 text-slate-500 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
               >
                 <X size={21} />
               </button>
@@ -672,7 +682,7 @@ export default function CountryComparison() {
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Field form={form} onChange={updateField} label="Country name *" name="name" placeholder="Australia" />
                   <Field form={form} onChange={updateField} label="Country code *" name="code" placeholder="AU" maxLength={3} />
-                  <Field form={form} onChange={updateField} label="Flag emoji" name="flag" placeholder="🇦🇺" />
+                  <Field form={form} onChange={updateField} label="Flag emoji" name="flag" placeholder="ðŸ‡¦ðŸ‡º" />
 
                   <label className="block">
                     <span className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -771,8 +781,8 @@ export default function CountryComparison() {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field form={form} onChange={updateField} label="Visa fee" name="visaFee" placeholder="AUD 710" />
-                  <Field form={form} onChange={updateField} label="Processing time" name="processingTime" placeholder="4–8 weeks" />
-                  <Field form={form} onChange={updateField} label="Post-study work" name="postStudyWork" placeholder="2–6 years" />
+                  <Field form={form} onChange={updateField} label="Processing time" name="processingTime" placeholder="4â€“8 weeks" />
+                  <Field form={form} onChange={updateField} label="Post-study work" name="postStudyWork" placeholder="2â€“6 years" />
                   <Field form={form} onChange={updateField} label="PR pathway" name="prPathway" placeholder="Structured" />
                   <Field form={form} onChange={updateField} label="Available visa types (comma separated)" name="visas" placeholder="Student, Work, Visit" />
                   <Field form={form} onChange={updateField} label="Cost of living" name="costOfLiving" placeholder="High / Moderate / Low" />
@@ -830,15 +840,16 @@ export default function CountryComparison() {
       {/* View details modal */}
       {previewCountry && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+          <div ref={previewDialogRef} role="dialog" aria-modal="true" aria-labelledby="country-comparison-preview-title" tabIndex={-1} className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
             <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-xl font-bold text-slate-900">
+              <h2 id="country-comparison-preview-title" className="text-xl font-bold text-slate-900">
                 Country details
               </h2>
               <button
                 type="button"
-                onClick={() => setPreviewCountry(null)}
-                className="rounded-full p-2 hover:bg-slate-100"
+                onClick={closePreview}
+                aria-label="Close country details"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800"
               >
                 <X size={20} />
               </button>
@@ -857,12 +868,12 @@ export default function CountryComparison() {
             </h3>
 
             <p className="mt-1 text-sm text-slate-500">
-              {previewCountry.code} · {previewCountry.region}
+              {previewCountry.code} Â· {previewCountry.region}
             </p>
 
             <div className="mt-5 grid grid-cols-2 gap-3">
               {[
-                ["Tuition", `${previewCountry.tuitionCurrency} ${previewCountry.tuitionMin} – ${previewCountry.tuitionMax}`],
+                ["Tuition", `${previewCountry.tuitionCurrency} ${previewCountry.tuitionMin} â€“ ${previewCountry.tuitionMax}`],
                 ["Visa fee", previewCountry.visaFee],
                 ["Processing time", previewCountry.processingTime],
                 ["Post-study work", previewCountry.postStudyWork],

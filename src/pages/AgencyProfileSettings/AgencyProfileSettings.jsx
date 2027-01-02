@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { RefreshCw, Save, X } from 'lucide-react'
 import API_BASE_URL from '../../config/api'
@@ -42,6 +42,7 @@ async function getProfile(signal) {
   const response = await fetch(PROFILE_API, {
     method: 'GET',
     credentials: 'include',
+    cache: 'no-store',
     headers: { Accept: 'application/json' },
     signal,
   })
@@ -209,6 +210,7 @@ export default function AgencyProfileSettings() {
       const response = await fetch(PROFILE_API, {
         method: 'PATCH',
         credentials: 'include',
+        cache: 'no-store',
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
@@ -330,7 +332,7 @@ export default function AgencyProfileSettings() {
               <div>
                 <label htmlFor="agency-phone" className={labelClass}>Phone number</label>
                 <input id="agency-phone" name="phone" type="tel" value={form.phone} onChange={updateText} maxLength={40} required={editing} readOnly={!editing || saving} className={fieldClass} />
-                {editing && <p className="mt-1 text-xs text-slate-500">Use 7–20 digits. International prefixes and common separators are accepted.</p>}
+                {editing && <p className="mt-1 text-xs text-slate-500">Use 7â€“20 digits. International prefixes and common separators are accepted.</p>}
               </div>
             </div>
 
@@ -352,7 +354,7 @@ export default function AgencyProfileSettings() {
 
             <fieldset>
               <legend className={labelClass}>Operating countries</legend>
-              {editing && countriesLoading && <p className="mt-2 text-xs text-slate-500" role="status">Loading active countries…</p>}
+              {editing && countriesLoading && <p className="mt-2 text-xs text-slate-500" role="status">Loading active countriesâ€¦</p>}
               {editing ? (
                 <>
                   {countriesError && (
@@ -397,7 +399,7 @@ export default function AgencyProfileSettings() {
               <X size={16} /> Cancel
             </button>
             <button type="submit" disabled={saving || !Object.keys(changes).length || countriesLoading} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:cursor-not-allowed disabled:opacity-60">
-              <Save size={16} /> {saving ? 'Saving…' : 'Save changes'}
+              <Save size={16} /> {saving ? 'Savingâ€¦' : 'Save changes'}
             </button>
           </div>
         )}

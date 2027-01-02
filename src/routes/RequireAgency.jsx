@@ -26,15 +26,11 @@ export default function RequireAgency({ children }) {
   }
 
   if (status === 'unauthenticated' || !user) {
-    return <Navigate to="/login" replace state={{ from: location }} />
+    return <Navigate to="/login" replace state={{ from: location, role: 'agency' }} />
   }
 
   if (user.role !== 'AGENCY') {
-    const destination = user.role === 'ADMIN'
-      ? '/admin'
-      : user.role === 'USER'
-        ? '/student/dashboard'
-        : '/'
+    const destination = user.role === 'ADMIN' ? '/admin' : '/'
     return <Navigate to={destination} replace />
   }
 

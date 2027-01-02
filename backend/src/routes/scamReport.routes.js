@@ -1,132 +1,216 @@
 import { Router } from "express";
 import prisma from "../lib/prisma.js";
 import { requireAuth, requireAdmin } from "../middleware/auth.js";
+import { withAdminAuditTransaction } from "../services/adminAudit.js";
+
+export function createScamReportSubmissionHandler(db = prisma) {
+  return async (req, res) => {
+    try {
+      const {
+        agencyName,
+        location,
+        category,
+        description,
+        reporterName,
+        reporterEmail,
+      } = req.body ?? {};
+
+      const cleanAgencyName = String(agencyName ?? "").trim();
+      const cleanLocation = String(location ?? "").trim();
+      const cleanCategory = String(category ?? "").trim();
+      const cleanDescription = String(description ?? "").trim();
+
+      if (!cleanAgencyName || !cleanLocation || !cleanCategory || !cleanDescription) {
+        return res.status(400).json({
+          success: false,
+          message: "Agency name, location, category and description are required.",
+        });
+      }
+
+      if (cleanAgencyName.length > 150 || cleanLocation.length > 150) {
+        return res.status(400).json({
+          success: false,
+          message: "Agency name or location is too long.",
+        });
+      }
+
+      if (cleanDescription.length < 10 || cleanDescription.length > 5000) {
+        return res.status(400).json({
+          success: false,
+          message: "Description must contain between 10 and 5000 characters.",
+        });
+      }
+
+      const validCategories = [
+        "Fake visa promise",
+        "Fraudulent payment request",
+        "Fake documents",
+        "Unlicensed agency",
+        "Misleading information",
+        "Poor service",
+        "Other",
+      ];
+
+      if (!validCategories.includes(cleanCategory)) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select a valid complaint category.",
+        });
+      }
+
+      const cleanReporterName = String(reporterName ?? "").trim();
+      const cleanReporterEmail = String(reporterEmail ?? "").trim().toLowerCase();
+      if (cleanReporterName.length > 150 || cleanReporterEmail.length > 254) {
+        return res.status(400).json({
+          success: false,
+          message: "Reporter contact information is too long.",
+        });
+      }
+
+      if (cleanReporterEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanReporterEmail)) {
+        return res.status(400).json({
+          success: false,
+          message: "Please enter a valid email address.",
+        });
+      }
+
+      const report = await db.scamReport.create({
+        data: {
+          agencyName: cleanAgencyName,
+          location: cleanLocation,
+          category: cleanCategory,
+          description: cleanDescription,
+          reporterName: cleanReporterName || null,
+          reporterEmail: cleanReporterEmail || null,
+          status: "NEW",
+          priority: "MEDIUM",
+        },
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Your scam report has been submitted successfully.",
+        report: {
+          id: report.id,
+          agencyName: report.agencyName,
+          status: report.status,
+          createdAt: report.createdAt,
+        },
+      });
+    } catch (error) {
+      console.error("Submit scam report error:", error);
+      return res.status(500).json({
+        success: false,
+        message: "Unable to submit your report. Please try again.",
+      });
+    }
+  };
+}
 
 const router = Router();
+router.post("/", createScamReportSubmissionHandler());
 
-// --------------------------------------------------
-// PUBLIC: Submit a scam report
-// POST /api/scam-reports
-// --------------------------------------------------
+const NOT_FOUND = "ADMIN_AUDIT_MUTATION_NOT_FOUND";
 
-router.post("/", async (req, res) => {
-  try {
-    const {
-      agencyName,
-      location,
-      category,
-      description,
-      reporterName,
-      reporterEmail,
-    } = req.body ?? {};
+function controlError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
 
-    // Validate required fields
-    const cleanAgencyName = String(agencyName ?? "").trim();
-    const cleanLocation = String(location ?? "").trim();
-    const cleanCategory = String(category ?? "").trim();
-    const cleanDescription = String(description ?? "").trim();
-
-    if (
-      !cleanAgencyName ||
-      !cleanLocation ||
-      !cleanCategory ||
-      !cleanDescription
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Agency name, location, category and description are required.",
-      });
+function createScamAdminMutationHandler({
+  db,
+  auditTransaction,
+  valueName,
+  action,
+  readValue,
+  isValid,
+  updateData,
+  metadata,
+  successMessage,
+  validationMessage,
+  failureMessage,
+}) {
+  return async (req, res) => {
+    const requestedValue = readValue(req);
+    if (!isValid(requestedValue)) {
+      return res.status(400).json({ success: false, message: validationMessage });
     }
 
-    if (cleanAgencyName.length > 150 || cleanLocation.length > 150) {
-      return res.status(400).json({
-        success: false,
-        message: "Agency name or location is too long.",
+    try {
+      const report = await auditTransaction(db, req, async (transaction, audit) => {
+        const existing = await transaction.scamReport.findUnique({ where: { id: req.params.id } });
+        if (!existing) throw controlError(NOT_FOUND);
+        const previousValue = existing[valueName];
+
+        const updated = await transaction.scamReport.update({
+          where: { id: req.params.id },
+          data: { ...updateData(requestedValue), reviewedAt: new Date() },
+        });
+        await audit.record({
+          action,
+          resourceType: "SCAM_REPORT",
+          resourceId: existing.id,
+          metadata: metadata(previousValue, updated, requestedValue),
+        });
+        return updated;
       });
+      return res.json({ success: true, message: successMessage, report });
+    } catch (error) {
+      if (error?.code === NOT_FOUND || error?.code === "P2025") {
+        return res.status(404).json({ success: false, message: "Scam report not found." });
+      }
+      console.error(failureMessage.logMessage, error);
+      return res.status(500).json({ success: false, message: failureMessage.clientMessage });
     }
+  };
+}
 
-    if (cleanDescription.length < 10 || cleanDescription.length > 5000) {
-      return res.status(400).json({
-        success: false,
-        message: "Description must contain between 10 and 5000 characters.",
-      });
-    }
+export function createScamReportAdminMutationHandlers({ db = prisma, auditTransaction = withAdminAuditTransaction } = {}) {
+  return {
+    status: createScamAdminMutationHandler({
+      db,
+      auditTransaction,
+      valueName: "status",
+      action: "scam_report.status.change",
+      readValue: (req) => req.body?.status,
+      isValid: (value) => ["NEW", "INVESTIGATING", "RESOLVED"].includes(value),
+      updateData: (value) => ({ status: value }),
+      metadata: (previous, updated) => ({ previousStatus: previous, newStatus: updated.status }),
+      successMessage: "Report status updated successfully.",
+      validationMessage: "Invalid report status.",
+      failureMessage: { logMessage: "Update scam report status error:", clientMessage: "Failed to update report status." },
+    }),
+    priority: createScamAdminMutationHandler({
+      db,
+      auditTransaction,
+      valueName: "priority",
+      action: "scam_report.priority.change",
+      readValue: (req) => req.body?.priority,
+      isValid: (value) => ["LOW", "MEDIUM", "HIGH"].includes(value),
+      updateData: (value) => ({ priority: value }),
+      metadata: (previous, updated) => ({ previousPriority: previous, newPriority: updated.priority }),
+      successMessage: "Report priority updated successfully.",
+      validationMessage: "Invalid report priority.",
+      failureMessage: { logMessage: "Update scam report priority error:", clientMessage: "Failed to update report priority." },
+    }),
+    note: createScamAdminMutationHandler({
+      db,
+      auditTransaction,
+      valueName: "adminNote",
+      action: "scam_report.note.change",
+      readValue: (req) => String(req.body?.adminNote ?? "").trim(),
+      isValid: (value) => value.length <= 5000,
+      updateData: (value) => ({ adminNote: value || null }),
+      metadata: (previous, _updated, next) => ({ noteChanged: (previous ?? null) !== (next || null) }),
+      successMessage: "Investigation note saved successfully.",
+      validationMessage: "Admin note cannot exceed 5000 characters.",
+      failureMessage: { logMessage: "Update scam report note error:", clientMessage: "Failed to save investigation note." },
+    }),
+  };
+}
 
-   const validCategories = [
-  "Fake visa promise",
-  "Fraudulent payment request",
-  "Fake documents",
-  "Unlicensed agency",
-  "Misleading information",
-  "Poor service",
-  "Other",
-];
-
-    if (!validCategories.includes(cleanCategory)) {
-      return res.status(400).json({
-        success: false,
-        message: "Please select a valid complaint category.",
-      });
-    }
-
-    const cleanReporterName = String(reporterName ?? "").trim();
-    const cleanReporterEmail = String(reporterEmail ?? "")
-      .trim()
-      .toLowerCase();
-
-    if (cleanReporterName.length > 150 || cleanReporterEmail.length > 254) {
-      return res.status(400).json({
-        success: false,
-        message: "Reporter contact information is too long.",
-      });
-    }
-
-    if (
-      cleanReporterEmail &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanReporterEmail)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Please enter a valid email address.",
-      });
-    }
-
-    // Save report to PostgreSQL
-    const report = await prisma.scamReport.create({
-      data: {
-        agencyName: cleanAgencyName,
-        location: cleanLocation,
-        category: cleanCategory,
-        description: cleanDescription,
-
-        reporterName: cleanReporterName || null,
-        reporterEmail: cleanReporterEmail || null,
-
-        // Never accept status or priority from public users.
-        status: "NEW",
-        priority: "MEDIUM",
-      },
-    });
-
-    return res.status(201).json({
-      success: true,
-      message: "Your scam report has been submitted successfully.",
-      report: {
-        id: report.id,
-        agencyName: report.agencyName,
-        status: report.status,
-        createdAt: report.createdAt,
-      },
-    });
-  } catch (error) {
-    console.error("Submit scam report error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Unable to submit your report. Please try again.",
-    });
-  }
-});
+const adminMutationHandlers = createScamReportAdminMutationHandlers();
 
 // --------------------------------------------------
 // ADMIN: Get all scam reports and dashboard statistics
@@ -187,160 +271,20 @@ router.get("/admin", requireAuth, requireAdmin, async (req, res) => {
 // PATCH /api/scam-reports/:id/status
 // --------------------------------------------------
 
-router.patch("/:id/status", requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body ?? {};
-
-    const validStatuses = [
-      "NEW",
-      "INVESTIGATING",
-      "RESOLVED",
-    ];
-
-    if (!validStatuses.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid report status.",
-      });
-    }
-
-    const existingReport = await prisma.scamReport.findUnique({
-      where: { id },
-    });
-
-    if (!existingReport) {
-      return res.status(404).json({
-        success: false,
-        message: "Scam report not found.",
-      });
-    }
-
-    const report = await prisma.scamReport.update({
-      where: { id },
-      data: {
-        status,
-        reviewedAt: new Date(),
-      },
-    });
-
-    return res.json({
-      success: true,
-      message: "Report status updated successfully.",
-      report,
-    });
-  } catch (error) {
-    console.error("Update scam report status error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update report status.",
-    });
-  }
-});
+router.patch("/:id/status", requireAuth, requireAdmin, adminMutationHandlers.status);
 
 // --------------------------------------------------
 // ADMIN: Update investigation note
 // PATCH /api/scam-reports/:id/note
 // --------------------------------------------------
 
-router.patch("/:id/note", requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const note = String(req.body?.adminNote ?? "").trim();
-
-    if (note.length > 5000) {
-      return res.status(400).json({
-        success: false,
-        message: "Admin note cannot exceed 5000 characters.",
-      });
-    }
-
-    const existingReport = await prisma.scamReport.findUnique({
-      where: { id },
-    });
-
-    if (!existingReport) {
-      return res.status(404).json({
-        success: false,
-        message: "Scam report not found.",
-      });
-    }
-
-    const report = await prisma.scamReport.update({
-      where: { id },
-      data: {
-        adminNote: note || null,
-        reviewedAt: new Date(),
-      },
-    });
-
-    return res.json({
-      success: true,
-      message: "Investigation note saved successfully.",
-      report,
-    });
-  } catch (error) {
-    console.error("Update scam report note error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to save investigation note.",
-    });
-  }
-});
+router.patch("/:id/note", requireAuth, requireAdmin, adminMutationHandlers.note);
 
 // --------------------------------------------------
 // ADMIN: Update report priority
 // PATCH /api/scam-reports/:id/priority
 // --------------------------------------------------
 
-router.patch("/:id/priority", requireAuth, requireAdmin, async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { priority } = req.body ?? {};
-
-    const validPriorities = ["LOW", "MEDIUM", "HIGH"];
-
-    if (!validPriorities.includes(priority)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid report priority.",
-      });
-    }
-
-    const existingReport = await prisma.scamReport.findUnique({
-      where: { id },
-    });
-
-    if (!existingReport) {
-      return res.status(404).json({
-        success: false,
-        message: "Scam report not found.",
-      });
-    }
-
-    const report = await prisma.scamReport.update({
-      where: { id },
-      data: {
-        priority,
-        reviewedAt: new Date(),
-      },
-    });
-
-    return res.json({
-      success: true,
-      message: "Report priority updated successfully.",
-      report,
-    });
-  } catch (error) {
-    console.error("Update scam report priority error:", error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update report priority.",
-    });
-  }
-});
+router.patch("/:id/priority", requireAuth, requireAdmin, adminMutationHandlers.priority);
 
 export default router;

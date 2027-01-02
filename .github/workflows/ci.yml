@@ -150,7 +150,8 @@ jobs:
           readonly FINDING_IDENTITY_POLICY='FuturePath-finding-identity-v1'
           readonly ACKNOWLEDGMENT_POLICY_VERSION='FuturePath-exact-finding-acknowledgments-v1'
           readonly ACKNOWLEDGMENT_POLICY_DIGEST='ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26'
-          readonly ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v1'
+          readonly ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v2'
+          readonly ACKNOWLEDGMENT_JUSTIFICATION='Synthetic invalid password used only for a loopback negative-login check; request expects 401 and verifies authentication did not succeed.'
           readonly FINDING_IDENTITY_LIMIT='20'
 
           RESULT_STATUS='SCANNER_ERROR'
@@ -174,6 +175,7 @@ jobs:
           IDENTITY_VALID='not_run'
           IDENTITY_SYNTHETIC_CONTROL_STATUS='NOT_RUN'
           ACKNOWLEDGMENT_SYNTHETIC_CONTROL_STATUS='NOT_RUN'
+          ACKNOWLEDGMENT_POLICY_STATUS='NOT_RUN'
           CLASSIFICATION_SYNTHETIC_CONTROL_STATUS='NOT_RUN'
           SUMMARY_WRITE_STATUS='NOT_RUN'
           IDENTITY_DIAGNOSTIC_PHASE='NOT_RUN'
@@ -522,6 +524,7 @@ jobs:
               printf -- '- Finding identity policy: `%s`\n' "$FINDING_IDENTITY_POLICY"
               printf -- '- Acknowledgment policy: `%s`\n' "$ACKNOWLEDGMENT_POLICY_VERSION"
               printf -- '- Acknowledgment policy digest: `%s`\n' "$ACKNOWLEDGMENT_POLICY_DIGEST"
+              printf -- '- Acknowledgment policy validation: `%s`\n' "$ACKNOWLEDGMENT_POLICY_STATUS"
               printf -- '- Acknowledgment synthetic controls: `%s` (`%s`)\n' "$ACKNOWLEDGMENT_SYNTHETIC_CONTROL_STATUS" "$ACKNOWLEDGMENT_CONTROL_ID"
               printf -- '- Final classification controls: `%s`\n' "$CLASSIFICATION_SYNTHETIC_CONTROL_STATUS"
               printf -- '- Scope: reachable Git commit history from `%s` and `%s`\n' "$MAIN_REF" "$FEATURE_REF"
@@ -987,7 +990,7 @@ jobs:
           REVIEWED_BLOB = "e63c4d26bf029bca063210c6e9561ae9dd013c24"
           ACKNOWLEDGMENT_POLICY_VERSION = "FuturePath-exact-finding-acknowledgments-v1"
           ACKNOWLEDGMENT_POLICY_DIGEST = "ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26"
-          ACKNOWLEDGMENT_CONTROL_ID = "exact-finding-acknowledgments-v1"
+          ACKNOWLEDGMENT_CONTROL_ID = "exact-finding-acknowledgments-v2"
           ACKNOWLEDGMENT_JUSTIFICATION = (
               "Synthetic invalid password used only for a loopback negative-login check; "
               "request expects 401 and verifies authentication did not succeed."
@@ -1416,11 +1419,12 @@ jobs:
                   return 3
               return 0
 
-          def self_test_acknowledgments(expected_version, expected_digest, expected_control_id):
+          def self_test_acknowledgments(expected_version, expected_digest, expected_control_id, expected_justification):
               try:
                   if (expected_version != ACKNOWLEDGMENT_POLICY_VERSION
                       or expected_digest != ACKNOWLEDGMENT_POLICY_DIGEST
-                      or expected_control_id != ACKNOWLEDGMENT_CONTROL_ID):
+                      or expected_control_id != ACKNOWLEDGMENT_CONTROL_ID
+                      or expected_justification != ACKNOWLEDGMENT_JUSTIFICATION):
                       return 2
                   if not validate_acknowledgment_policy():
                       return 3
@@ -1500,7 +1504,7 @@ jobs:
               arguments = sys.argv[1:]
               if arguments == ["--self-test-reviewed-candidate"]:
                   return self_test_reviewed_candidate()
-              if len(arguments) == 4 and arguments[0] == "--self-test-acknowledgments":
+              if len(arguments) == 5 and arguments[0] == "--self-test-acknowledgments":
                   return self_test_acknowledgments(*arguments[1:])
               if len(arguments) == 3 and arguments[0] == "--write-acknowledgment-control-report":
                   return write_acknowledgment_control_report(arguments[1], arguments[2])
@@ -1636,6 +1640,21 @@ jobs:
                 return "$?"
               fi
             }
+            set_checkpoint 'ACKNOWLEDGMENT_CONTROLS'
+            ACKNOWLEDGMENT_POLICY_STATUS='FAIL'
+            if python3 "$identity_parser_file" --self-test-acknowledgments "$ACKNOWLEDGMENT_POLICY_VERSION" "$ACKNOWLEDGMENT_POLICY_DIGEST" "$ACKNOWLEDGMENT_CONTROL_ID" "$ACKNOWLEDGMENT_JUSTIFICATION" >"$workspace/acknowledgment-policy-self-test.stdout" 2>"$workspace/acknowledgment-policy-self-test.stderr"; then
+              :
+            else
+              status="$?"
+              case "$status" in 126|127) identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$status" ACKNOWLEDGMENT_CONTROLS ;; *) identity_failure ACKNOWLEDGMENT_POLICY_INVALID "$status" ACKNOWLEDGMENT_CONTROLS ;; esac
+            fi
+            if grep -qx 'ACKNOWLEDGMENT_SELF_TEST_PASS' "$workspace/acknowledgment-policy-self-test.stdout"; then
+              ACKNOWLEDGMENT_POLICY_STATUS='PASS'
+              complete_checkpoint
+            else
+              identity_failure ACKNOWLEDGMENT_POLICY_INVALID 1 ACKNOWLEDGMENT_CONTROLS
+            fi
+            set_checkpoint 'FINDING_IDENTITY_PROJECTION'
             run_identity_phase() {
               local phase="$1" report_path="$2" repo_path="$3" inventory_path="$4" expected="$5" required="$6" expected_ack="$7"
               local output_path="$8" parser_stderr="$9" validator_stderr="${10}" status category
@@ -1723,13 +1742,6 @@ jobs:
             IDENTITY_SYNTHETIC_CONTROL_STATUS='PASS'
             set_checkpoint 'ACKNOWLEDGMENT_CONTROLS'
             ACKNOWLEDGMENT_SYNTHETIC_CONTROL_STATUS='FAIL'
-            if python3 "$identity_parser_file" --self-test-acknowledgments "$ACKNOWLEDGMENT_POLICY_VERSION" "$ACKNOWLEDGMENT_POLICY_DIGEST" "$ACKNOWLEDGMENT_CONTROL_ID" >"$workspace/acknowledgment-self-test.stdout" 2>"$workspace/acknowledgment-self-test.stderr"; then
-              :
-            else
-              status="$?"
-              case "$status" in 126|127) identity_failure IDENTITY_PARSER_EXECUTION_FAILURE "$status" ACKNOWLEDGMENT_CONTROLS ;; *) identity_failure ACKNOWLEDGMENT_POLICY_INVALID "$status" ACKNOWLEDGMENT_CONTROLS ;; esac
-            fi
-            if grep -qx 'ACKNOWLEDGMENT_SELF_TEST_PASS' "$workspace/acknowledgment-self-test.stdout"; then :; else identity_failure ACKNOWLEDGMENT_POLICY_INVALID 1 ACKNOWLEDGMENT_CONTROLS; fi
             ack_pair_report="$workspace/acknowledgment-control-exact-pair.json"
             ack_mixed_report="$workspace/acknowledgment-control-mixed.json"
             ack_withheld_report="$workspace/acknowledgment-control-withheld.json"

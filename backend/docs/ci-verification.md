@@ -387,7 +387,7 @@ authorize treating other findings as harmless.
 The policy version is
 `FuturePath-exact-finding-acknowledgments-v1`, with canonical digest
 `ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26` and
-control identifier `exact-finding-acknowledgments-v1`. Its only entries are:
+control identifier `exact-finding-acknowledgments-v2`. Its only entries are:
 
 | Identity | Rule | Repository path | Commit | Lines | Columns | Source blob |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -417,6 +417,12 @@ classification failures. The policy version, digest, and control identifier
 are included in the v4 reference fingerprint, which contains no finding
 secret values or execution timestamps.
 
+The Bash policy justification is initialized as a required read-only value.
+Before any jq projection call, the parser's policy self-test checks that the
+Bash value exactly matches the justification included in the validated
+canonical entries. This also verifies the argument bridge under strict shell
+mode; an absent or changed value fails the acknowledgment control.
+
 The final policy result distinguishes `CLEAN` from
 `REVIEWED_FALSE_POSITIVES`. Only a valid empty scanner report with scanner exit
 `0` and all mandatory checks passing can be `CLEAN`. A valid positive report
@@ -434,3 +440,22 @@ The policy and synthetic controls have been added to the workflow and offline
 regression coverage, but hosted verification of this revision is pending. No
 hosted acknowledgment result or cleared historical security gate is claimed
 here.
+
+The Stage 11.2D.16 hosted backend assertion used a full local Git clone in its
+synthetic acknowledgment test, while `actions/checkout` in `backend-ci` uses
+its default shallow checkout. The parser therefore could not resolve the two
+historical commit objects in that backend test and correctly reported two
+withheld, unresolved identities. The regression now uses a history-independent
+policy self-test for exact matching and a separate isolated shallow-repository
+case to verify that unavailable source objects remain withheld. The history
+job fetches its required references separately and retains source-object
+validation.
+
+The Stage 11.2D.16 history job also referenced the acknowledgment justification
+from jq validation without initializing that Bash variable. With strict
+`nounset` enabled, the runtime stopped at `FINDING_IDENTITY_PROJECTION` before
+the jq validation. Bash now initializes the required readonly value and runs
+the policy consistency self-test before the first projection call. The
+cross-language control identifier is `exact-finding-acknowledgments-v2` and is
+bound into fingerprint v4. These corrections have passed focused local tests;
+hosted verification remains pending.

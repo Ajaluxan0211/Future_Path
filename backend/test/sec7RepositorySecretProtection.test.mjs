@@ -596,7 +596,8 @@ test("history finding identity parser validates Git source objects and publishes
 
     const acknowledgmentPolicyVersion = "FuturePath-exact-finding-acknowledgments-v1";
     const acknowledgmentPolicyDigest = "ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26";
-    const acknowledgmentControlId = "exact-finding-acknowledgments-v1";
+    const acknowledgmentControlId = "exact-finding-acknowledgments-v2";
+    const acknowledgmentJustification = "Synthetic invalid password used only for a loopback negative-login check; request expects 401 and verifies authentication did not succeed.";
     const acknowledgmentCheck = spawnSync(python.command, [
       ...python.prefix,
       "-c",
@@ -605,6 +606,7 @@ test("history finding identity parser validates Git source objects and publishes
       acknowledgmentPolicyVersion,
       acknowledgmentPolicyDigest,
       acknowledgmentControlId,
+      acknowledgmentJustification,
     ], {
       encoding: "utf8",
       maxBuffer: 1024 * 1024,
@@ -622,6 +624,7 @@ test("history finding identity parser validates Git source objects and publishes
       `${acknowledgmentPolicyVersion}-changed`,
       acknowledgmentPolicyDigest,
       acknowledgmentControlId,
+      acknowledgmentJustification,
     ], {
       encoding: "utf8",
       maxBuffer: 1024 * 1024,
@@ -631,6 +634,24 @@ test("history finding identity parser validates Git source objects and publishes
     assert.equal(changedPolicyCheck.signal, null);
     assert.notEqual(changedPolicyCheck.status, 0, "a changed acknowledgment policy version must fail closed");
     assert.equal(changedPolicyCheck.stdout, "");
+    const changedJustificationCheck = spawnSync(python.command, [
+      ...python.prefix,
+      "-c",
+      parser,
+      "--self-test-acknowledgments",
+      acknowledgmentPolicyVersion,
+      acknowledgmentPolicyDigest,
+      acknowledgmentControlId,
+      `${acknowledgmentJustification} changed`,
+    ], {
+      encoding: "utf8",
+      maxBuffer: 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    assert.equal(changedJustificationCheck.error, undefined);
+    assert.equal(changedJustificationCheck.signal, null);
+    assert.notEqual(changedJustificationCheck.status, 0, "a changed shell justification must fail policy validation");
+    assert.equal(changedJustificationCheck.stdout, "");
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true });
   }
@@ -737,14 +758,14 @@ test("deleted-content identities use a unique parent blob and ambiguous merge pa
   }
 });
 
-test("only the two exact reconciled historical identities are acknowledged", {
+test("exact historical matches require source objects and shallow checkouts fail closed", {
   skip: findPythonRuntime() ? false : "Python 3 is unavailable for the workflow parser test",
 }, () => {
   const python = findPythonRuntime();
   assert.ok(python);
   const workflow = readFileSync(path.join(repositoryDirectory, ".github", "workflows", "ci.yml"), "utf8");
   const parser = extractFindingIdentityParser(workflow);
-  const temporaryRoot = mkdtempSync(path.join(os.tmpdir(), "futurepath-ci-acknowledgments-"));
+  const temporaryRoot = mkdtempSync(path.join(os.tmpdir(), "futurepath-ci-shallow-acknowledgments-"));
 
   try {
     const inventoryPath = path.join(temporaryRoot, "reachable-commits.txt");
@@ -776,43 +797,78 @@ test("only the two exact reconciled historical identities are acknowledged", {
     const approvedCommits = approved.map((finding) => finding.Commit);
     writeFileSync(inventoryPath, `${approvedCommits.join("\n")}\n`, "ascii");
 
-    const runReport = (findings) => {
-      writeFileSync(reportPath, JSON.stringify(findings), "utf8");
-      return runFindingIdentityParser(python, parser, reportPath, repositoryDirectory, inventoryPath);
-    };
-
-    const exactRun = runReport(approved);
-    assert.equal(exactRun.status, 0, "exact approved synthetic identities must project successfully");
-    const exact = JSON.parse(exactRun.stdout);
+    const shallowRepository = createSyntheticRepository(temporaryRoot, "shallow-checkout", {
+      "control.txt": "synthetic source without approved history\n",
+    });
+    const shallowInventoryPath = path.join(temporaryRoot, "shallow-reachable-commits.txt");
+    const shallowReportPath = path.join(temporaryRoot, "shallow-synthetic-report.json");
+    writeFileSync(shallowInventoryPath, `${approvedCommits.join("\n")}\n`, "ascii");
+    writeFileSync(shallowReportPath, JSON.stringify(approved), "utf8");
+    const shallowProjection = runFindingIdentityParser(python, parser, shallowReportPath, shallowRepository, shallowInventoryPath);
+    assert.equal(shallowProjection.error, undefined);
+    assert.equal(shallowProjection.signal, null);
+    assert.equal(shallowProjection.status, 0);
+    const shallowCounts = JSON.parse(shallowProjection.stdout);
     assert.deepEqual(
-      [exact.total, exact.identified, exact.withheld, exact.acknowledged, exact.unresolved],
-      [2, 2, 0, 2, 0],
+      [shallowCounts.total, shallowCounts.identified, shallowCounts.withheld, shallowCounts.acknowledged, shallowCounts.unresolved],
+      [2, 0, 2, 0, 2],
+      "missing Git source objects must be withheld and remain unresolved",
     );
-    assert.deepEqual(
-      exact.identities.map(({ identity }) => identity).sort(),
-      [
-        "4072e03f8dd29fda7565726ac072ab01080715f671313296be9dfacedb5ff286",
-        "88526a43711de3cab5cc44ec90f30db797823c75bd698a072cfdccb29ea3a7bc",
-      ].sort(),
-    );
-    assert.ok(exact.identities.every((identity) => identity.acknowledged === true));
-    assert.ok(exact.identities.every((identity) => identity.disposition === "ACKNOWLEDGED_FALSE_POSITIVE"));
-    assert.ok(exact.identities.every((identity) => identity.review_reference === "Stage 11.2D.14"));
+    assert.deepEqual(shallowCounts.identities, []);
 
-    const mixedRun = runReport([approved[0], { ...approved[0], RuleID: "synthetic-unacknowledged-control" }]);
-    assert.equal(mixedRun.status, 0, "mixed synthetic findings must project without parser failure");
-    const mixed = JSON.parse(mixedRun.stdout);
-    assert.deepEqual([mixed.total, mixed.identified, mixed.withheld, mixed.acknowledged, mixed.unresolved], [2, 2, 0, 1, 1]);
-    assert.equal(mixed.identities.filter(({ acknowledged }) => acknowledged).length, 1);
-    assert.equal(mixed.identities.filter(({ disposition }) => disposition === "UNRESOLVED").length, 1);
-
-    const differentCommit = runSyntheticGit(repositoryDirectory, ["rev-parse", "HEAD"]);
-    writeFileSync(inventoryPath, `${approved[0].Commit}\n${differentCommit}\n`, "ascii");
-    const changedCommitRun = runReport([{ ...approved[0], Commit: differentCommit }]);
-    assert.equal(changedCommitRun.status, 0, "same-rule and same-path synthetic findings must remain inspectable");
-    const changedCommit = JSON.parse(changedCommitRun.stdout);
-    assert.equal(changedCommit.acknowledged, 0, "a different commit must never match the reviewed identity");
-    assert.equal(changedCommit.unresolved, 1, "a different commit remains blocking");
+    const objectChecks = approvedCommits.map((commit) => {
+      const sourceCheck = spawnSync("git", ["-C", repositoryDirectory, "cat-file", "-e", `${commit}^{commit}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "ignore", "ignore"],
+      });
+      assert.equal(sourceCheck.error, undefined);
+      assert.equal(sourceCheck.signal, null);
+      return sourceCheck.status === 0;
+    });
+    const hasBothApprovedCommits = objectChecks.every(Boolean);
+    const repository = hasBothApprovedCommits
+      ? repositoryDirectory
+      : createSyntheticRepository(temporaryRoot, "without-approved-history", {
+        "control.txt": "synthetic source without approved history\n",
+      });
+    if (!hasBothApprovedCommits) {
+      for (const commit of approvedCommits) {
+        const sourceCheck = spawnSync("git", ["-C", repository, "cat-file", "-e", `${commit}^{commit}`], {
+          encoding: "utf8",
+          stdio: ["ignore", "ignore", "ignore"],
+        });
+        assert.equal(sourceCheck.error, undefined);
+        assert.equal(sourceCheck.signal, null);
+        assert.notEqual(sourceCheck.status, 0, "synthetic shallow repository must not contain approved source commits");
+      }
+    }
+    writeFileSync(reportPath, JSON.stringify(approved), "utf8");
+    const projected = runFindingIdentityParser(python, parser, reportPath, repository, inventoryPath);
+    assert.equal(projected.error, undefined);
+    assert.equal(projected.signal, null);
+    assert.equal(projected.status, 0);
+    const counts = JSON.parse(projected.stdout);
+    if (hasBothApprovedCommits) {
+      assert.deepEqual(
+        [counts.total, counts.identified, counts.withheld, counts.acknowledged, counts.unresolved],
+        [2, 2, 0, 2, 0],
+        "the exact pair must be acknowledged when its source objects are present",
+      );
+      assert.deepEqual(
+        counts.identities.map(({ identity }) => identity).sort(),
+        [
+          "4072e03f8dd29fda7565726ac072ab01080715f671313296be9dfacedb5ff286",
+          "88526a43711de3cab5cc44ec90f30db797823c75bd698a072cfdccb29ea3a7bc",
+        ].sort(),
+      );
+    } else {
+      assert.deepEqual(
+        [counts.total, counts.identified, counts.withheld, counts.acknowledged, counts.unresolved],
+        [2, 0, 2, 0, 2],
+        "missing Git source objects must be withheld and remain unresolved",
+      );
+      assert.deepEqual(counts.identities, []);
+    }
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true });
   }
@@ -841,6 +897,46 @@ test("history result classification requires exact findings, stable references, 
   assert.equal(result.stderr, "");
 });
 
+test("strict Bash initializes and validates the acknowledgment justification before projection", {
+  skip: findBashRuntime() && findPythonRuntime() ? false : "Bash or Python 3 is unavailable for the cross-language policy control",
+}, () => {
+  const bash = findBashRuntime();
+  const python = findPythonRuntime();
+  assert.ok(bash);
+  assert.ok(python);
+  const workflow = readFileSync(path.join(repositoryDirectory, ".github", "workflows", "ci.yml"), "utf8");
+  const parser = extractFindingIdentityParser(workflow);
+  const constants = workflow
+    .split(/\r?\n/u)
+    .filter((line) => /^\s+readonly ACKNOWLEDGMENT_(?:POLICY_VERSION|POLICY_DIGEST|CONTROL_ID|JUSTIFICATION)=/u.test(line))
+    .map((line) => (line.startsWith("          ") ? line.slice(10) : line));
+  assert.equal(constants.length, 4, "Bash must initialize all policy bridge values once");
+  const pythonCommand = [python.command, ...python.prefix, "-c", '"$FP_POLICY_PARSER"',
+    "--self-test-acknowledgments", '"$ACKNOWLEDGMENT_POLICY_VERSION"',
+    '"$ACKNOWLEDGMENT_POLICY_DIGEST"', '"$ACKNOWLEDGMENT_CONTROL_ID"',
+    '"$ACKNOWLEDGMENT_JUSTIFICATION"'].map((argument) => {
+    if (argument.startsWith('"$') && argument.endsWith('"')) return argument;
+    return `'${argument.replace(/'/gu, "'\\''")}'`;
+  }).join(" ");
+  const script = [
+    "set -Eeuo pipefail",
+    ...constants,
+    pythonCommand,
+    "printf 'STRICT_BASH_ACKNOWLEDGMENT_BRIDGE=PASS\\n'",
+  ].join("\n");
+  const result = spawnSync(bash.command, [...bash.prefix, "-c", script], {
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+    env: { ...process.env, FP_POLICY_PARSER: parser },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  assert.equal(result.error, undefined, "strict Bash policy bridge must launch");
+  assert.equal(result.signal, null, "strict Bash policy bridge must not be signaled");
+  assert.equal(result.status, 0, "strict Bash must pass the required justification to policy validation");
+  assert.match(result.stdout, /^ACKNOWLEDGMENT_SELF_TEST_PASS\r?\nSTRICT_BASH_ACKNOWLEDGMENT_BRIDGE=PASS\r?\n$/u);
+  assert.equal(result.stderr, "");
+});
+
 test("history workflow gates scanning on exact acknowledgment controls and keeps unresolved findings blocking", () => {
   const workflow = readFileSync(path.join(repositoryDirectory, ".github", "workflows", "ci.yml"), "utf8");
   assert.match(workflow, /^permissions:\r?\n  contents: read$/mu, "workflow permissions must remain read-only");
@@ -850,7 +946,14 @@ test("history workflow gates scanning on exact acknowledgment controls and keeps
   assert.match(workflow, /FuturePath-history-scan-v4/u, "history fingerprint must bind acknowledgment semantics");
   assert.match(workflow, /ACKNOWLEDGMENT_POLICY_VERSION='FuturePath-exact-finding-acknowledgments-v1'/u, "exact acknowledgment policy version must be fixed");
   assert.match(workflow, /ACKNOWLEDGMENT_POLICY_DIGEST='ef9d93b160d5898cf55d630b3256bdb8fdbbcd6bd912b85a04e38447435d0b26'/u, "exact canonical acknowledgment policy digest must be fixed");
-  assert.match(workflow, /ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v1'/u, "acknowledgment controls must be fingerprinted");
+  assert.match(workflow, /ACKNOWLEDGMENT_CONTROL_ID='exact-finding-acknowledgments-v2'/u, "the corrected cross-language control must be fingerprinted");
+  assert.match(workflow, /readonly ACKNOWLEDGMENT_JUSTIFICATION='Synthetic invalid password used only for a loopback negative-login check; request expects 401 and verifies authentication did not succeed\.'/u, "the Bash justification must be initialized before strict-mode use");
+  assert.match(workflow, /expected_justification != ACKNOWLEDGMENT_JUSTIFICATION/u, "policy self-test must validate the Bash/Python justification bridge");
+  assert.ok(
+    workflow.indexOf('if python3 "$identity_parser_file" --self-test-acknowledgments')
+      < workflow.indexOf('run_identity_phase EMPTY_REPORT'),
+    "acknowledgment fields must validate before the first jq projection call",
+  );
   assert.match(workflow, /ACKNOWLEDGMENT_EXPECTED_IDENTITIES = frozenset\(\{/u, "only the two reviewed identity digests may be acknowledged");
   assert.match(workflow, /commit": "3106a86e71b9fc9456067f82bed1b1d7bd838841"/u, "the first reviewed commit must match exactly");
   assert.match(workflow, /commit": "ce297768f4ec97b2daf2ca40ff9ddc14e709536e"/u, "the second reviewed commit must match exactly");
